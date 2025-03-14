@@ -1,6 +1,6 @@
 python-telegram-bot[job-queue]==21.11.1
 deep-translator==1.11.4
-deepl==1.21.0
+deepl==1.21.1
 python-dotenv==1.0.1
 numpy==2.2.3
 ftfy==6.3.1
