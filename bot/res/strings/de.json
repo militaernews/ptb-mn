@@ -1,12 +1,9 @@
 {
   "start.text": "🤖 Ich veröffentliche automatisch Beiträge in den MilitaerNews-Kanälen und habe keine interaktiven Befehle für den privaten Chat.",
-
   "command.add_advertisement": "Werbung erstellen",
   "command.synthesize": "Mehrere Quellen zu einem Post zusammenfassen & im Kanal posten",
   "setcmd.done": "Befehle und Profil aktualisiert!",
-
   "promo.cleared": "Promos gelöscht. Mit /promo kannst du jetzt eine neue Promo starten.",
-
   "ad.cancelled": "Werbung verworfen.",
   "ad.start": "Werbung erstellen.\n\nSende mir nun ein Bild oder Video.\n\nWenn du nur einen Text haben möchtest, drücke /skip.\n\nDen ganzen Vorgang kannst du mit /cancel abbrechen.",
   "ad.ask_text_media": "Sende mir nun den Text, der in der Werbung stehen soll.\n\nMit Bild/Video darf er höchstens {limit} Zeichen lang sein.",
@@ -25,7 +22,6 @@
   "ad.result_too_long": "⚠️ @{channel}: Übersetzung zu lang ({length}/{limit} Zeichen), nicht gepostet",
   "ad.result_posted": "✅ @{channel}",
   "ad.result_failed": "❌ @{channel}: <code>{error}</code>",
-
   "video.downloading": "⬇️ <b>Lade das Video herunter…</b>\n<code>{url}</code>",
   "video.download_failed": "❌ <b>Download fehlgeschlagen</b>\n\n<code>{error}</code>",
   "video.too_large": "❌ <b>Datei zu groß für Telegram</b>\n\n{size} MB &gt; {limit} MB Limit.\nVersuch es mit einem kürzeren Clip.",
@@ -34,7 +30,6 @@
   "video.not_installed": "yt-dlp ist nicht installiert.\nFüge <code>yt-dlp</code> zur requirements.txt hinzu und deploye neu.",
   "video.file_not_found": "Download abgeschlossen, aber die Datei wurde nicht gefunden.",
   "video.unexpected_error": "Unerwarteter Fehler: {error}",
-
   "synth.no_permission": "❌ Du hast keine Berechtigung für diesen Befehl.",
   "synth.intro": "📰 <b>Synthese-Assistent</b>\n\nSende mir Text-Ausschnitte und/oder bis zu {max} Bilder/Videos (Bildunterschriften werden mit übernommen). Am Ende kannst du den fertigen Post direkt im Kanal veröffentlichen.\n\nWenn du fertig bist, sende /done. Mit /cancel kannst du abbrechen.",
   "synth.too_many_media": "⚠️ Maximal {max} Medien pro Album. Dieses wurde ignoriert.",
@@ -54,5 +49,7 @@
   "synth.publish_failed": "❌ Veröffentlichung fehlgeschlagen: {error}",
   "synth.published": "✅ Im Kanal veröffentlicht!",
   "synth.discarded": "🚫 Post verworfen.",
-  "synth.cancelled": "🚫 Synthese-Assistent abgebrochen."
+  "synth.cancelled": "🚫 Synthese-Assistent abgebrochen.",
+  "start.login": "Willkommen zurück. Tippe unten, um dich sicher mit deinem Telegram-Konto bei MilitärNews anzumelden.",
+  "start.login_button": "🔐 Bei MilitärNews anmelden"
 }
