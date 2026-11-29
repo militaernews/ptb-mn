@@ -16,8 +16,6 @@ TEST_MODE: Final[bool] = getenv("TESTING", False)
 CONTAINER: Final[bool] = str(getenv('CONTAINER', 'False')).lower() == 'true'
 
 RES_PATH: Final[str] = getenv("RES_PATH", "./res")
-# Website that users log in to (BotFather /setdomain must point here).
-SITE_URL: Final[str] = getenv("MN_SITE_URL", "https://militaernews.vercel.app").rstrip('/')
 
 CHANNEL_SOURCE: Final[int] = int(getenv('CHANNEL_SOURCE'))
 

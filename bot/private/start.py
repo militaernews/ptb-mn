@@ -1,10 +1,10 @@
 import logging
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LoginUrl, Update
+from telegram import Update
 from telegram.ext import Application, CommandHandler, ChatMemberHandler, ContextTypes
 from telegram.helpers import mention_html
 
-from settings.config import ADMINS, LOG_GROUP, SITE_URL, THREAD_ID
+from settings.config import ADMINS, LOG_GROUP, THREAD_ID
 from util.strings import STRINGS
 
 REQUIRED_CHANNEL_PERMISSIONS = ("post_messages", "edit_messages")
@@ -12,19 +12,6 @@ REQUIRED_CHANNEL_PERMISSIONS = ("post_messages", "edit_messages")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Start command handler for users who message the bot directly."""
-    args = context.args or []
-    if args and args[0] == "login":
-        lang = STRINGS.lang_of(update.effective_user)
-        await update.message.reply_text(
-            STRINGS(lang, "start.login"),
-            reply_markup=InlineKeyboardMarkup.from_button(
-                InlineKeyboardButton(
-                    STRINGS(lang, "start.login_button"),
-                    login_url=LoginUrl(url=f"{SITE_URL}/auth/telegram/callback"),
-                )
-            ),
-        )
-        return
     await update.message.reply_text(STRINGS(STRINGS.lang_of(update.effective_user), "start.text"))
 
 

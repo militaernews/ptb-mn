@@ -1,9 +1,12 @@
 {
   "start.text": "🤖 I publish posts to the MilitaerNews channels automatically and have no interactive commands for private chats.",
+
   "command.add_advertisement": "Create an advertisement",
   "command.synthesize": "Combine several sources into one post & publish it to the channel",
   "setcmd.done": "Commands and profile updated!",
+
   "promo.cleared": "Promos cleared. You can now start a new promo with /promo.",
+
   "ad.cancelled": "Advertisement discarded.",
   "ad.start": "Create an advertisement.\n\nSend me a picture or video now.\n\nIf you only want text, tap /skip.\n\nYou can cancel at any time with /cancel.",
   "ad.ask_text_media": "Now send me the text for the advertisement.\n\nWith a picture/video it may be at most {limit} characters long.",
@@ -22,6 +25,7 @@
   "ad.result_too_long": "⚠️ @{channel}: translation too long ({length}/{limit} characters), not posted",
   "ad.result_posted": "✅ @{channel}",
   "ad.result_failed": "❌ @{channel}: <code>{error}</code>",
+
   "video.downloading": "⬇️ <b>Downloading video…</b>\n<code>{url}</code>",
   "video.download_failed": "❌ <b>Download failed</b>\n\n<code>{error}</code>",
   "video.too_large": "❌ <b>File too large for Telegram</b>\n\n{size} MB &gt; {limit} MB limit.\nTry a shorter clip.",
@@ -30,6 +34,7 @@
   "video.not_installed": "yt-dlp is not installed.\nPlease add <code>yt-dlp</code> to requirements.txt and redeploy.",
   "video.file_not_found": "Download finished but file not found.",
   "video.unexpected_error": "Unexpected error: {error}",
+
   "synth.no_permission": "❌ You are not allowed to use this command.",
   "synth.intro": "📰 <b>Synthesis assistant</b>\n\nSend me text snippets and/or up to {max} pictures/videos (captions are included). At the end you can publish the finished post directly to the channel.\n\nWhen you're done, send /done. Cancel with /cancel.",
   "synth.too_many_media": "⚠️ At most {max} media per album. This one was ignored.",
@@ -49,7 +54,5 @@
   "synth.publish_failed": "❌ Publishing failed: {error}",
   "synth.published": "✅ Published to the channel!",
   "synth.discarded": "🚫 Post discarded.",
-  "synth.cancelled": "🚫 Synthesis assistant cancelled.",
-  "start.login": "Welcome back. Tap below to securely sign in to MilitärNews with your Telegram account.",
-  "start.login_button": "🔐 Log in to MilitärNews"
+  "synth.cancelled": "🚫 Synthesis assistant cancelled."
 }
