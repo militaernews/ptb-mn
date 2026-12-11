@@ -403,4 +403,4 @@ async def handle_url(update: Update, context: CallbackContext):
 
     text += f"\n{GERMAN.footer}"
     logging.info(text)
-    await context.bot.send_message(chat_id=CHANNEL_SOURCE, text=text, disable_web_page_preview=False)
+    await context.bot.send_message(chat_id=CHANNEL_SOURCE, text=text)

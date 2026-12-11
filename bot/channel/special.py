@@ -101,8 +101,7 @@ async def advertisement(update: Update, context: CallbackContext):
     try:
         msg_de = await context.bot.send_message(
             chat_id=GERMAN.channel_id,
-            text=f"#{GERMAN.advertise}\n\n{text}",
-            disable_web_page_preview=False
+            text=f"#{GERMAN.advertise}\n\n{text}"
         )
         await insert_single2(msg_de)
         await msg_de.pin()
@@ -114,8 +113,7 @@ async def advertisement(update: Update, context: CallbackContext):
         try:
             msg = await context.bot.send_message(
                 chat_id=lang.channel_id,
-                text=f"#{lang.advertise}\n\n{await translate(lang.lang_key, text, lang.lang_key_deepl)}",
-                disable_web_page_preview=False
+                text=f"#{lang.advertise}\n\n{await translate(lang.lang_key, text, lang.lang_key_deepl)}"
             )
             await insert_single2(msg, lang.lang_key)
             await msg.pin()
