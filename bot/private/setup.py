@@ -78,9 +78,7 @@ async def repair_saved_post(update: Update, context: CallbackContext):
 async def set_cmd(update: Update, context: CallbackContext):
     await context.bot.delete_my_commands()
 
-    # "ai_post" removed: private/ai_assistant.py was never registered in
-    # main.py, so this menu entry advertised a command that did nothing.
-    # /synthesize supersedes what it was trying to do anyway.
+    # No "ai_post": private/ai_assistant.py was deleted; /synthesize supersedes it.
     for chat_id in ADMINS:
         for lang in STRINGS.languages:
             commands = [(name, STRINGS(lang, f"command.{name}")) for name in ADMIN_COMMANDS]

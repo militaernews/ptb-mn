@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import time
 from io import BytesIO
@@ -45,7 +46,8 @@ class TelegramTwitterTransfer:
 
                 print(f"Uploading to Twitter: {filename}")
                 with open(filepath, "rb") as media_file:
-                    media_id = self._upload_media(media_file, media_type)
+                    # The Twitter API client and its sleeps are blocking: keep them off the loop.
+                    media_id = await asyncio.to_thread(self._upload_media, media_file, media_type)
                     media_ids.append(media_id)
             finally:
                 if filepath.exists():
