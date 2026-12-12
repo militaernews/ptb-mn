@@ -10,6 +10,7 @@ from telegram.ext import MessageHandler, Defaults, ApplicationBuilder, filters, 
 
 from channel.common import edit_channel, post_channel_english
 from channel.handoff import register_handoff
+from channel.recording import record
 from channel.special import breaking_news, announcement, post_info, advertisement
 from channel.text import edit_channel_text, post_channel_text
 from data.lang import GERMAN
@@ -66,6 +67,13 @@ def register_news(application: Application):
 
     application.add_handler(MessageHandler(news_edited & media, edit_channel))
     application.add_handler(MessageHandler(news_edited & filters.TEXT, edit_channel_text))
+
+    # Record every GERMAN channel post for ptb-suggest's topic dedup. Own handler
+    # group: it must run alongside the handlers above, not instead of them.
+    application.add_handler(
+        MessageHandler(news_post, record),
+        group=99,
+    )
 
 
 def main():

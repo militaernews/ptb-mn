@@ -447,6 +447,16 @@ async def handoff_mark_processed(message_id: int, conn: Connection = None) -> No
     await conn.execute("update channel_handoff set processed_at=now() where message_id=$1", message_id)
 
 
+@db
+async def record_main_post(message_id: int, text: str, posted_at, conn: Connection = None) -> None:
+    """Remember a post published to the GERMAN channel - ptb-suggest's topic
+    dedup compares against these (a bot cannot read channel history)."""
+    await conn.execute(
+        "insert into main_posts(message_id, text, posted_at) values ($1, $2, $3) "
+        "on conflict (message_id) do update set text = excluded.text",
+        message_id, text, posted_at)
+
+
 async def init_db():
     """Initialize the database schema if tables don't exist."""
     pool = await DBPool.get_pool()
@@ -476,6 +486,14 @@ async def init_db():
         promo_id bigint,
         primary key (user_id)
     );
+
+    create table if not exists main_posts
+    (
+        message_id bigint primary key,
+        text       text,
+        posted_at  timestamptz not null
+    );
+    create index if not exists main_posts_posted_at on main_posts (posted_at desc);
 
     create table if not exists suggest_posts
     (
