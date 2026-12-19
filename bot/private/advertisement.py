@@ -1,6 +1,5 @@
 import html
 import logging
-import re
 from typing import Sequence, Union, Final, Optional
 
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton, PhotoSize, Animation, Video, Message, Bot
@@ -11,6 +10,7 @@ from telegram.ext import CommandHandler, ConversationHandler, filters, MessageHa
 from data.lang import GERMAN, LANGUAGES
 from settings.config import ADMINS
 from util.strings import STRINGS
+from util.telegram_text import visible_length
 from util.translation import translate
 
 ADVERTISEMENT_MEDIA: Final[str] = "new_ADVERTISEMENT_MEDIA"
@@ -25,17 +25,8 @@ NEEDS_MEDIA, NEEDS_TEXT, NEEDS_BUTTON, NEEDS_URL, SAVE_ADVERTISEMENT = range(5)
 
 AdMedia = Union[Animation, Sequence[PhotoSize], Video, None]
 
-_HTML_TAG = re.compile(r"<[^>]+>")
-
-
 def lang_of(update: Update) -> str:
     return STRINGS.lang_of(update.effective_user)
-
-
-def visible_length(html_text: str) -> int:
-    """Length as Telegram counts it for caption/text limits: after parsing the HTML, in UTF-16 code units."""
-    plain = html.unescape(_HTML_TAG.sub("", html_text))
-    return len(plain.encode("utf-16-le")) // 2
 
 
 def text_limit(media: AdMedia) -> int:

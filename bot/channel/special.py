@@ -6,10 +6,12 @@ from data.lang import GERMAN, LANGUAGES
 from settings.config import DIVIDER, RES_PATH
 from social.twitter import tweet_local_file
 from telegram import Update
+from telegram.constants import MessageLimit
 from telegram.ext import CallbackContext
 from util.dictionary import replace_name
-from util.helper import log_error
+from util.helper import log_error, send_text_parts
 from util.patterns import BREAKING, PATTERN_HTMLTAG
+from util.telegram_text import split_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, translate, segment_text
 
 AD_PATTERN = re.compile(r"#werbung", re.IGNORECASE)
@@ -25,12 +27,14 @@ async def breaking_news(update: Update, context: CallbackContext):
 
     try:
         # todo: reply??
+        parts_de = split_html(f"{formatted_text}{GERMAN.footer}", MessageLimit.CAPTION_LENGTH)
         msg_de = await context.bot.send_photo(
             chat_id=GERMAN.channel_id,
             photo=open(breaking_photo_path, "rb"),
-            caption=f"{formatted_text}{GERMAN.footer}",
+            caption=parts_de[0],
         )
         await insert_single2(msg_de)
+        await send_text_parts(context.bot, GERMAN.channel_id, parts_de[1:], msg_de.message_id)
     except Exception as e:
         await log_error("send Breaking", context, GERMAN, e, update, )
 
@@ -40,9 +44,11 @@ async def breaking_news(update: Update, context: CallbackContext):
         path = f"{RES_PATH}/{lang.lang_key}/breaking.png"
 
         try:
+            parts = split_html(f"{caption}{DIVIDER}{lang.footer}", MessageLimit.CAPTION_LENGTH)
             msg = await context.bot.send_photo(chat_id=lang.channel_id, photo=open(path, "rb"),
-                                               caption=f"{caption}{DIVIDER}{lang.footer}")
+                                               caption=parts[0])
             await insert_single2(msg, lang.lang_key)
+            await send_text_parts(context.bot, lang.channel_id, parts[1:], msg.message_id)
 
             tweet_caption = segment_text(caption)
             await tweet_local_file(path, tweet_caption, lang.lang_key)
@@ -66,12 +72,14 @@ async def announcement(update: Update, context: CallbackContext):
     )
 
     try:
+        parts_de = split_html(f"#MITTEILUNG{text}", MessageLimit.CAPTION_LENGTH)
         msg_de = await context.bot.send_photo(
             chat_id=GERMAN.channel_id,
             photo=open(f"{RES_PATH}/{GERMAN.lang_key}/announce.png", "rb"),
-            caption=f"#MITTEILUNG{text}",
+            caption=parts_de[0],
         )
         await insert_single2(msg_de)
+        await send_text_parts(context.bot, GERMAN.channel_id, parts_de[1:], msg_de.message_id)
         await msg_de.pin()
 
     except Exception as e:
@@ -79,13 +87,17 @@ async def announcement(update: Update, context: CallbackContext):
 
     for lang in LANGUAGES:
         try:
+            parts = split_html(
+                f"#{lang.announce}{await translate_message(lang.lang_key, text, lang.lang_key_deepl)}",
+                MessageLimit.CAPTION_LENGTH,
+            )
             msg = await context.bot.send_photo(
                 chat_id=lang.channel_id,
                 photo=open(f"{RES_PATH}/{lang.lang_key}/announce.png", "rb"),
-                caption=f"#{lang.announce}{await translate_message(lang.lang_key, text, lang.lang_key_deepl)}",
-
+                caption=parts[0],
             )
             await insert_single2(msg, lang.lang_key)
+            await send_text_parts(context.bot, lang.channel_id, parts[1:], msg.message_id)
             await msg.pin()
         except Exception as e:
             await log_error("send announcement", context, lang, e, update, )
@@ -99,11 +111,10 @@ async def advertisement(update: Update, context: CallbackContext):
     )
 
     try:
-        msg_de = await context.bot.send_message(
-            chat_id=GERMAN.channel_id,
-            text=f"#{GERMAN.advertise}\n\n{text}"
-        )
+        parts_de = split_html(f"#{GERMAN.advertise}\n\n{text}", MessageLimit.MAX_TEXT_LENGTH)
+        msg_de = await context.bot.send_message(chat_id=GERMAN.channel_id, text=parts_de[0])
         await insert_single2(msg_de)
+        await send_text_parts(context.bot, GERMAN.channel_id, parts_de[1:], msg_de.message_id)
         await msg_de.pin()
 
     except Exception as e:
@@ -111,11 +122,13 @@ async def advertisement(update: Update, context: CallbackContext):
 
     for lang in LANGUAGES:
         try:
-            msg = await context.bot.send_message(
-                chat_id=lang.channel_id,
-                text=f"#{lang.advertise}\n\n{await translate(lang.lang_key, text, lang.lang_key_deepl)}"
+            parts = split_html(
+                f"#{lang.advertise}\n\n{await translate(lang.lang_key, text, lang.lang_key_deepl)}",
+                MessageLimit.MAX_TEXT_LENGTH,
             )
+            msg = await context.bot.send_message(chat_id=lang.channel_id, text=parts[0])
             await insert_single2(msg, lang.lang_key)
+            await send_text_parts(context.bot, lang.channel_id, parts[1:], msg.message_id)
             await msg.pin()
         except Exception as e:
             await log_error("send advertisement", context, lang, e, update, )
@@ -128,7 +141,12 @@ async def post_info(update: Update, context: CallbackContext):
     )
 
     try:
-        msg = await update.channel_post.edit_caption(text)
+        if visible_length(text) <= MessageLimit.CAPTION_LENGTH:
+            msg = await update.channel_post.edit_caption(text)
+        else:
+            # Don't truncate the pinned info post - pin it as it is.
+            logging.warning("Info post is too long for a caption; pinning it without the header")
+            msg = update.channel_post
         await msg.pin()
     except Exception as e:
         await log_error("send info", context, GERMAN, e, update, )

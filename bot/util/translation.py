@@ -199,6 +199,10 @@ def get_hashtag(country_key: str, lang_key: str = GERMAN.lang_key) -> str:
 
 GOOGLE_TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
 GOOGLE_TIMEOUT_SECONDS = 20.0
+# The endpoint occasionally answers non-browser clients with a 302 instead of
+# the JSON body; a regular browser UA avoids that.
+GOOGLE_USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 # After Google answers 429, skip it for a while instead of hammering it on
 # every line of every language - that only prolongs the block.
 GOOGLE_COOLDOWN_SECONDS = 10 * 60
@@ -215,7 +219,8 @@ async def translate_google(text: str, target_lang: str) -> str:
     if time.monotonic() < _google_blocked_until:
         raise Exception("rate-limited, cooling down")
 
-    async with httpx.AsyncClient(timeout=GOOGLE_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(timeout=GOOGLE_TIMEOUT_SECONDS,
+                                headers={"User-Agent": GOOGLE_USER_AGENT}) as client:
         response = await client.post(
             GOOGLE_TRANSLATE_URL,
             params={"client": "gtx", "sl": "auto", "tl": target_lang, "dt": "t"},

@@ -5,6 +5,7 @@ from collections import defaultdict
 from typing import DefaultDict
 
 from telegram import Update, Message
+from telegram.constants import MessageLimit
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext
 
@@ -15,6 +16,7 @@ from settings.config import DIVIDER
 from social.twitter import tweet_text
 from util.helper import sanitize_text, log_error
 from util.patterns import WHITESPACE, HASHTAG, FLAG_EMOJI
+from util.telegram_text import split_html, truncate_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, segment_text
 
 from util.dictionary import replace_name
@@ -46,9 +48,17 @@ async def post_channel_text(update: Update, context: CallbackContext):
     # Add the German footer immediately, before the (potentially slow) per-language
     # translation loop below, instead of waiting for every other language to be posted.
     try:
+        candidate = text_ger
         if FLAG_EMOJI.search(text):
-            text_ger += DIVIDER + GERMAN.footer
-        await update.channel_post.edit_text(text_ger)
+            candidate += DIVIDER + GERMAN.footer
+        if visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
+            # Never truncate the German post itself - drop the footer instead,
+            # and leave the post alone if even the text alone is too long.
+            candidate = text_ger
+        if visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
+            logging.warning("German post is too long for a text message; not editing it")
+        else:
+            await update.channel_post.edit_text(candidate)
     except TelegramError as e:
         if not e.message.startswith("Message is not modified"):
             await log_error("send text", context, GERMAN, e, update, )
@@ -67,12 +77,24 @@ async def post_channel_text(update: Update, context: CallbackContext):
 
             try:
                 async with _post_locks[update.channel_post.id]:
-                    msg: Message = await context.bot.send_message(
-                        chat_id=lang.channel_id,
-                        text=f"{await translate_message(lang.lang_key, current_text, lang.lang_key_deepl, lang_username=lang.username)}{DIVIDER}{lang.footer}",
-                        reply_to_message_id=reply_id
-                    )
-                    await insert_single2(msg, lang.lang_key)
+                    translated = await translate_message(lang.lang_key, current_text, lang.lang_key_deepl,
+                                                         lang_username=lang.username)
+                    # Telegram rejects text messages over 4096 characters - send
+                    # the overflow as follow-up messages instead of losing it.
+                    parts = split_html(f"{translated}{DIVIDER}{lang.footer}", MessageLimit.MAX_TEXT_LENGTH)
+
+                    reply = reply_id
+                    first: Message | None = None
+                    for part in parts:
+                        msg: Message = await context.bot.send_message(
+                            chat_id=lang.channel_id,
+                            text=part,
+                            reply_to_message_id=reply
+                        )
+                        first = first or msg
+                        reply = msg.message_id
+
+                    await insert_single2(first, lang.lang_key)
             except Exception as e:
                 await log_error("send text", context, lang, e, update, )
 
@@ -127,6 +149,8 @@ async def _apply_channel_edit_text(context: CallbackContext):
         async with _post_locks[update.edited_channel_post.id]:
             try:
                 translated_text = f"{await translate_message(lang.lang_key, text, lang.lang_key_deepl, lang_username=lang.username)}{DIVIDER}{lang.footer}"
+                # An edit can't add messages for the overflow, so it has to fit.
+                translated_text = truncate_html(translated_text, MessageLimit.MAX_TEXT_LENGTH, ellipsis="…")
                 msg_id = await get_msg_id(update.edited_channel_post.id, lang.lang_key)
                 await context.bot.edit_message_text(
                     text=translated_text,

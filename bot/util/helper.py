@@ -2,11 +2,11 @@ import logging
 import re
 import subprocess
 from html import escape
-from typing import Final, Optional
+from typing import Final, List, Optional
 
 from data.db import PHOTO, VIDEO, ANIMATION
 from data.lang import GERMAN, Language
-from settings.config import LOG_GROUP, ADMINS, MSG_REMOVAL_PERIOD, RES_PATH
+from settings.config import LOG_GROUP, THREAD_ID, ADMINS, MSG_REMOVAL_PERIOD, RES_PATH
 from telegram import Update, File
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext
@@ -207,14 +207,30 @@ async def log_error(action: str, context: CallbackContext, lang: Language | str,
     if len(text) > MAX_LOG_MESSAGE_LENGTH:
         text = text[:MAX_LOG_MESSAGE_LENGTH] + "…</code>"
 
+    thread_id = THREAD_ID or None
     try:
-        await context.bot.send_message(LOG_GROUP, text)
+        await context.bot.send_message(LOG_GROUP, text, message_thread_id=thread_id)
     except Exception as send_error:
         logging.error(f"log_error: failed to send error report to LOG_GROUP: {send_error}")
         try:
-            await context.bot.send_message(LOG_GROUP, text, parse_mode=None)
+            await context.bot.send_message(LOG_GROUP, text, parse_mode=None, message_thread_id=thread_id)
         except Exception as fallback_error:
             logging.error(f"log_error: fallback plain-text send also failed: {fallback_error}")
+
+
+async def send_text_parts(bot, chat_id: int, parts: List[str], reply_to_message_id: Optional[int] = None):
+    """Send the overflow of a split caption/text as follow-up messages.
+
+    Each part replies to the previous message so the whole post reads as one
+    thread. Returns the sent messages.
+    """
+    messages = []
+    for part in parts:
+        message = await bot.send_message(chat_id=chat_id, text=part,
+                                        reply_to_message_id=reply_to_message_id)
+        messages.append(message)
+        reply_to_message_id = message.message_id
+    return messages
 
 
 async def delete_msg(update: Update):

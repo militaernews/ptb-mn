@@ -14,11 +14,13 @@ from social.twitter import tweet_files
 from telegram import (InputMedia, InputMediaAnimation, InputMediaPhoto,
                       InputMediaVideo, MessageEntity, MessageId,
                       Update)
+from telegram.constants import MessageLimit
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext, ContextTypes
 from util.dictionary import replace_name
-from util.helper import log_error, get_tg_file_id
+from util.helper import log_error, get_tg_file_id, send_text_parts
 from util.patterns import HASHTAG, WHITESPACE, PATTERN_HTMLTAG
+from util.telegram_text import split_html, truncate_html, visible_length
 from util.translation import flag_to_hashtag, translate_message, segment_text
 
 # Tracks the "live" (most recently edited) caption/text for a post that is still being
@@ -65,7 +67,15 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
         formatted_text = original_caption
 
     try:
-        await update.channel_post.edit_caption(formatted_text + DIVIDER + GERMAN.footer)
+        caption_with_footer = formatted_text + DIVIDER + GERMAN.footer
+        if visible_length(caption_with_footer) > MessageLimit.CAPTION_LENGTH:
+            # The post already uses (nearly) the whole caption - adding the footer
+            # would exceed the limit and the edit would be rejected.
+            caption_with_footer = formatted_text
+        if visible_length(caption_with_footer) > MessageLimit.CAPTION_LENGTH:
+            logging.warning("German post is too long for a caption even without the footer; not editing it")
+        else:
+            await update.channel_post.edit_caption(caption_with_footer)
     except TelegramError as e:
         if not e.message.startswith("Message is not modified"):
             await log_error("edit Post", context, GERMAN, e, update, )
@@ -95,13 +105,22 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
             try:
                 async with _post_locks[update.channel_post.id]:
                     caption = f"{await translate_message(lang.lang_key, current_caption, lang.lang_key_deepl, lang_username=lang.username)}"
+                    # Media captions are limited to 1024 characters - split the
+                    # overflow into follow-up text messages instead of losing the
+                    # whole post to "Message caption is too long".
+                    parts = split_html(f"{caption}{DIVIDER}{lang.footer}", MessageLimit.CAPTION_LENGTH)
 
                     msg_id: MessageId = await update.channel_post.copy(chat_id=lang.channel_id,
-                                                                       caption=f"{caption}{DIVIDER}{lang.footer}",
+                                                                       caption=parts[0],
                                                                        reply_to_message_id=reply_id)
                     logging.info(f"---------- MSG ID ::::::::: {msg_id}")
                     await insert_single3(msg_id.message_id, reply_id, update.channel_post, lang_key=lang.lang_key,
                                          post_id=de_post_id)
+
+                try:
+                    await send_text_parts(context.bot, lang.channel_id, parts[1:], msg_id.message_id)
+                except Exception as e:
+                    await log_error("send caption overflow", context, lang, e, update)
 
             except  Exception as e:
                 await log_error("send single post", context, lang, e, update)
@@ -140,7 +159,13 @@ async def post_channel_english(update: Update, context: CallbackContext):
             formatted_caption = update.channel_post.caption_html_urled
 
         try:
-            await update.channel_post.edit_caption(formatted_caption + DIVIDER + GERMAN.footer)
+            caption_with_footer = formatted_caption + DIVIDER + GERMAN.footer
+            if visible_length(caption_with_footer) <= MessageLimit.CAPTION_LENGTH:
+                await update.channel_post.edit_caption(caption_with_footer)
+            elif visible_length(formatted_caption) <= MessageLimit.CAPTION_LENGTH:
+                await update.channel_post.edit_caption(formatted_caption)
+            else:
+                logging.warning("German album caption is too long; not editing it")
         except Exception as e:
             await log_error("edit Caption", context, GERMAN, e, update, )
 
@@ -198,8 +223,9 @@ async def share_in_other_channels(context: CallbackContext):
                 async with _post_locks[live_key]:
                     caption = f"{await translate_message(lang.lang_key, current_caption, lang.lang_key_deepl, lang_username=lang.username)}"
                     logging.info(f"caption::::::::::: {caption}")
+                    parts = split_html(f"{caption}{DIVIDER}{lang.footer}", MessageLimit.CAPTION_LENGTH)
                     with files[0]._unfrozen():
-                        files[0].caption = f"{caption}{DIVIDER}{lang.footer}"
+                        files[0].caption = parts[0]
 
                     reply_id = await query_replies3(posts[0].post_id, lang.lang_key)
                     logging.info(f"------------------------------------------- reply_id: {reply_id}")
@@ -218,6 +244,11 @@ async def share_in_other_channels(context: CallbackContext):
             except Exception as e:
                 await log_error("send media group", context, lang, e)
                 continue
+
+            try:
+                await send_text_parts(context.bot, lang.channel_id, parts[1:], msgs[0].id)
+            except Exception as e:
+                await log_error("send album caption overflow", context, lang, e)
 
             try:
                 await tweet_files(file_ids, context.bot,
@@ -318,6 +349,8 @@ async def _apply_channel_edit(context: CallbackContext):
             try:
                 if original_caption is not None:
                     translated_text = f"{await translate_message(lang.lang_key, original_caption, lang.lang_key_deepl, lang_username=lang.username)}{DIVIDER}{lang.footer}"
+                    # An edit can't add messages for the overflow, so it has to fit.
+                    translated_text = truncate_html(translated_text, MessageLimit.CAPTION_LENGTH, ellipsis="…")
                 else:
                     translated_text = None
 
@@ -357,7 +390,13 @@ async def _apply_channel_edit(context: CallbackContext):
         text = None if original_caption is None else flag_to_hashtag(original_caption)
 
         if edited.caption is not None and "#" not in edited.caption:
-            await edited.edit_caption(text + DIVIDER + GERMAN.footer)
+            caption_with_footer = text + DIVIDER + GERMAN.footer
+            if visible_length(caption_with_footer) <= MessageLimit.CAPTION_LENGTH:
+                await edited.edit_caption(caption_with_footer)
+            elif visible_length(text) <= MessageLimit.CAPTION_LENGTH:
+                await edited.edit_caption(text)
+            else:
+                logging.warning("German post is too long for a caption; not editing it")
 
         await update_post(edited)
     except TelegramError as e:
@@ -403,4 +442,4 @@ async def handle_url(update: Update, context: CallbackContext):
 
     text += f"\n{GERMAN.footer}"
     logging.info(text)
-    await context.bot.send_message(chat_id=CHANNEL_SOURCE, text=text)
+    await send_text_parts(context.bot, CHANNEL_SOURCE, split_html(text, MessageLimit.MAX_TEXT_LENGTH))

@@ -21,7 +21,7 @@ class TestPostingPipeline:
         try:
             from bot.channel.common import edit_channel, post_channel_english
             from bot.channel.special import breaking_news, announcement
-            from bot.private.ai_assistant import register_ai_assistant
+            from bot.private.synthesize import register_synthesize
             from bot.data.lang import GERMAN
             from bot.data.db import init_db
             assert True

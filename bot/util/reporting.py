@@ -3,6 +3,6 @@ from typing import Final
 
 from ptbkit import ErrorReporter
 
-from settings.config import LOG_GROUP_ID, THREAD_ID
+from settings.config import LOG_GROUP, THREAD_ID
 
-REPORTER: Final[ErrorReporter] = ErrorReporter("PTB-MN", chat_id=LOG_GROUP_ID, thread_id=THREAD_ID or None)
+REPORTER: Final[ErrorReporter] = ErrorReporter("PTB-MN", chat_id=LOG_GROUP, thread_id=THREAD_ID or None)

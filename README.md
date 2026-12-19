@@ -53,7 +53,7 @@ Environment variables (`.env`):
 | `CHANNEL_SOURCE` | Channel the posts are written in |
 | `CHANNEL_MEME` | Meme channel id |
 | `ADMINS` | Admin user ids, comma-separated (a JSON array works too) |
-| `LOG_GROUP_ID`, `THREAD_ID` | Group and topic for error reports (ptb-kit `ErrorReporter`) |
+| `LOG_GROUP_ID`, `THREAD_ID` | Group and topic for error reports (ptb-kit `ErrorReporter`); the `-100` prefix may be omitted |
 | `OPENROUTER_API_KEY` | OpenRouter key for the AI assistant |
 | `OLLAMA_HOST`, `OLLAMA_MODEL` | Local Ollama server, last-resort translation fallback |
 | `CONTAINER` | `true` when running in the container |

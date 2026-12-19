@@ -20,7 +20,9 @@ RES_PATH: Final[str] = getenv("RES_PATH", "./res")
 CHANNEL_SOURCE: Final[int] = int(getenv('CHANNEL_SOURCE'))
 
 LOG_GROUP_ID: Final[int] = int(getenv('LOG_GROUP_ID', -1001338514957))
-LOG_GROUP: Final[int] = LOG_GROUP_ID
+# LOG_GROUP_ID is configured without its -100 prefix in some deployments; the id
+# Telegram's API needs for a supergroup always carries it.
+LOG_GROUP: Final[int] = int(f"-100{LOG_GROUP_ID}") if LOG_GROUP_ID > 0 else LOG_GROUP_ID
 THREAD_ID: Final[int] = int(getenv('THREAD_ID', 457))  # PTB-MN topic
 PROTOCOL_CHAT: Final[int] = int(getenv('PROTOCOL_CHAT', 0))
 # Comma-separated ids; the older JSON array form ([1, 2]) still works
