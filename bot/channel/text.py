@@ -35,7 +35,9 @@ EDIT_DEBOUNCE_SECONDS = 3
 async def post_channel_text(update: Update, context: CallbackContext):
     text = sanitize_text(update.channel_post.text_html_urled)
 
-    await insert_single2(update.channel_post)
+    # The language messages share the German post's post_id - get_msg_id() relies
+    # on that to find them again when the post is edited later.
+    de_post_id = await insert_single2(update.channel_post)
 
     logging.info(f"original caption::: {text}", )
 
@@ -64,14 +66,19 @@ async def post_channel_text(update: Update, context: CallbackContext):
             await log_error("send text", context, GERMAN, e, update, )
 
     try:
-        await tweet_text(segment_text(text_ger))
+        # Without the language key supply_twitter_instance() can't pick an account.
+        await tweet_text(segment_text(text_ger), GERMAN.lang_key)
     except Exception as e:
         await log_error("tweet text DE", context, "Twitter", e, update, )
 
     _live_texts[update.channel_post.id] = text
     try:
         for lang in LANGUAGES:
-            reply_id = await query_replies(update.channel_post.message_id, lang.lang_key)
+            # Reply to the language counterpart of the message the German post
+            # replied to - same threading the media path gets from query_replies4.
+            reply_id = None
+            if update.channel_post.reply_to_message is not None:
+                reply_id = await query_replies(update.channel_post.reply_to_message.id, lang.lang_key)
 
             current_text = _live_texts.get(update.channel_post.id, text)
 
@@ -94,14 +101,15 @@ async def post_channel_text(update: Update, context: CallbackContext):
                         first = first or msg
                         reply = msg.message_id
 
-                    await insert_single2(first, lang.lang_key)
+                    await insert_single2(first, lang.lang_key, post_id=de_post_id)
             except Exception as e:
                 await log_error("send text", context, lang, e, update, )
-
-            try:
-                await tweet_text(segment_text(text_ger), lang.lang_key)
-            except Exception as e:
-                await log_error(f"tweet text {lang.lang_key}", context, "Twitter", e, update, )
+            else:
+                try:
+                    # Tweet the translation, not the German text, on the language account.
+                    await tweet_text(segment_text(translated), lang.lang_key)
+                except Exception as e:
+                    await log_error(f"tweet text {lang.lang_key}", context, "Twitter", e, update, )
     finally:
         _live_texts.pop(update.channel_post.id, None)
 

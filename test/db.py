@@ -144,10 +144,14 @@ async def test_query_replies(db):
         "INSERT INTO posts(post_id, msg_id, reply_id, lang) VALUES($1, $2, $3, $4)",
         1, 400, 401, 'de'
     )
+    await db.execute(
+        "INSERT INTO posts(post_id, msg_id, reply_id, lang) VALUES($1, $2, $3, $4)",
+        1, 401, None, 'en'
+    )
 
-    result = await query_replies(400, 'de', db)
-    assert result is not None
-    assert result['reply_id'] == 401
+    # For the German msg 400, the English message to reply to is its post_id sibling.
+    assert await query_replies(400, 'en', db) == 401
+    assert await query_replies(999, 'en', db) is None
 
 
 @pytest.mark.asyncio

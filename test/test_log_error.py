@@ -46,3 +46,35 @@ async def test_log_error_never_raises_when_telegram_rejects_the_message():
     await log_error("do a thing", context, "en", Exception("boom"))
 
     assert context.bot.send_message.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_log_error_targets_the_log_group_topic():
+    from bot.settings.config import LOG_GROUP, THREAD_ID
+    from bot.util.helper import log_error
+
+    context = MagicMock()
+    context.bot.send_message = AsyncMock()
+
+    await log_error("do a thing", context, "en", Exception("boom"))
+
+    args, kwargs = context.bot.send_message.call_args
+    assert args[0] == LOG_GROUP
+    assert kwargs["message_thread_id"] == THREAD_ID
+
+
+@pytest.mark.asyncio
+async def test_send_text_parts_chains_replies():
+    from types import SimpleNamespace
+
+    from bot.util.helper import send_text_parts
+
+    bot = MagicMock()
+    sent = [SimpleNamespace(message_id=11), SimpleNamespace(message_id=12)]
+    bot.send_message = AsyncMock(side_effect=sent)
+
+    result = await send_text_parts(bot, -100123456789, ["first", "second"], reply_to_message_id=10)
+
+    assert result == sent
+    assert [call.kwargs["reply_to_message_id"] for call in bot.send_message.call_args_list] == [10, 11]
+    assert [call.kwargs["text"] for call in bot.send_message.call_args_list] == ["first", "second"]

@@ -1,0 +1,313 @@
+"""End-to-end tests for the channel posting pipeline.
+
+A real ``Application`` dispatches real ``Update`` objects through the handlers
+registered by ``register_news``; only the Telegram HTTP layer (a recording
+``Bot`` subclass), the database and the external services (translation,
+Twitter) are faked. This covers the wiring that unit tests can't: which chats
+get which message, how long captions are split, and where errors are reported.
+"""
+
+import os
+import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from telegram import Bot, Update
+from telegram.constants import MessageLimit, ParseMode
+from telegram.ext import ApplicationBuilder, Defaults
+
+# Import the bot the way it runs in production (python -m bot.main / python main.py
+# from the bot directory) - mixing `bot.channel.common` with `channel.common`
+# would create two module instances and patching one wouldn't affect the other.
+BOT = os.path.join(os.path.dirname(__file__), "..", "bot")
+sys.path.insert(0, BOT)
+
+from channel import common, text as text_channel  # noqa: E402
+from data.lang import GERMAN, LANGUAGES  # noqa: E402
+from data.model import PHOTO, Post  # noqa: E402
+from main import register_news  # noqa: E402
+from settings.config import LOG_GROUP, THREAD_ID  # noqa: E402
+from util.telegram_text import visible_length  # noqa: E402
+
+
+class FakeBot(Bot):
+    """A Bot whose HTTP layer is replaced: it records every API call and answers
+    with plausible Telegram responses, so the real PTB message machinery runs."""
+
+    def __init__(self):
+        super().__init__(token="0:test")
+        # Same default the bot's ApplicationBuilder sets in main().
+        self._defaults = Defaults(parse_mode=ParseMode.HTML)
+        # TelegramObject only allows underscore attributes after freezing.
+        self._calls = []
+        self._next_message_id = 1000
+
+    @property
+    def calls(self):
+        return self._calls
+
+    def _new_id(self) -> int:
+        self._next_message_id += 1
+        return self._next_message_id
+
+    def _message(self, data) -> dict:
+        message = {
+            "message_id": self._new_id(),
+            "date": 0,
+            "chat": {"id": int(data.get("chat_id", -1)), "type": "channel", "title": "Test"},
+        }
+        if data.get("text") is not None:
+            message["text"] = data["text"]
+        if data.get("caption") is not None:
+            message["caption"] = data["caption"]
+        return message
+
+    async def _do_post(self, endpoint, data, **kwargs):
+        data = dict(data)
+        self.calls.append(SimpleNamespace(endpoint=endpoint, data=data))
+
+        if endpoint == "getMe":
+            return {"id": 1, "is_bot": True, "first_name": "Test", "username": "testbot",
+                    "can_join_groups": True, "can_read_all_group_messages": False,
+                    "supports_inline_queries": False}
+        if endpoint in {"sendMessage", "sendPhoto", "sendVideo", "sendAnimation",
+                        "editMessageText", "editMessageCaption"}:
+            return self._message(data)
+        if endpoint == "copyMessage":
+            return {"message_id": self._new_id()}
+        if endpoint == "getFile":
+            return {"file_id": data["file_id"], "file_unique_id": "u1", "file_size": 1}
+        if endpoint == "sendMediaGroup":
+            return [self._message(data) for _ in data.get("media", [])]
+        if endpoint in {"deleteMessage", "pinChatMessage", "unpinChatMessage"}:
+            return True
+        raise AssertionError(f"unexpected Telegram API call: {endpoint}")
+
+    def calls_to(self, endpoint):
+        return [call.data for call in self.calls if call.endpoint == endpoint]
+
+
+def photo_post(caption: str, message_id: int = 500) -> dict:
+    return {
+        "message_id": message_id,
+        "date": 1700000000,
+        "chat": {"id": GERMAN.channel_id, "type": "channel", "title": "MN"},
+        "photo": [{"file_id": "photo-1", "file_unique_id": "u1", "width": 100, "height": 100}],
+        "caption": caption,
+    }
+
+
+def text_post(text: str, message_id: int = 501) -> dict:
+    return {
+        "message_id": message_id,
+        "date": 1700000000,
+        "chat": {"id": GERMAN.channel_id, "type": "channel", "title": "MN"},
+        "text": text,
+    }
+
+
+@pytest.fixture
+async def application():
+    bot = FakeBot()
+    app = ApplicationBuilder().bot(bot).build()
+    await app.initialize()
+    register_news(app)
+    try:
+        yield app, bot
+    finally:
+        await app.shutdown()
+
+
+async def dispatch(app, post: dict):
+    await app.process_update(Update.de_json({"update_id": 1, "channel_post": post}, app.bot))
+
+
+@pytest.fixture
+def media_deps():
+    """Fake DB + Twitter for the single-media path; translation echoes a marker."""
+    with (
+        patch.object(common, "get_post_id", AsyncMock(return_value=42)),
+        patch.object(common, "query_replies4", AsyncMock(return_value=None)),
+        patch.object(common, "insert_single3", AsyncMock(return_value=42)) as insert,
+        patch.object(common, "insert_single2", AsyncMock(return_value=42)),
+        patch.object(common, "tweet_files", AsyncMock()) as tweet,
+        patch("channel.recording.record_main_post", AsyncMock()),
+        patch.object(common, "translate_message",
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")) as translate,
+    ):
+        yield SimpleNamespace(insert=insert, tweet=tweet, translate=translate)
+
+
+@pytest.mark.asyncio
+async def test_short_media_post_is_copied_to_every_language(application, media_deps):
+    app, bot = application
+
+    await dispatch(app, photo_post("Kurze Meldung aus dem Kanal."))
+
+    copies = bot.calls_to("copyMessage")
+    assert len(copies) == len(LANGUAGES)
+    for copy, lang in zip(copies, LANGUAGES):
+        assert copy["chat_id"] == lang.channel_id
+        assert "Kurze Meldung aus dem Kanal." in copy["caption"]
+        assert visible_length(copy["caption"]) <= MessageLimit.CAPTION_LENGTH
+    # Nothing overflows, so no follow-up text messages.
+    assert bot.calls_to("sendMessage") == []
+    assert media_deps.insert.await_count == len(LANGUAGES)
+    # The German post itself got the footer added.
+    german_edits = [call for call in bot.calls_to("editMessageCaption") if call["chat_id"] == GERMAN.channel_id]
+    assert len(german_edits) == 1
+    assert GERMAN.footer in german_edits[0]["caption"]
+
+
+@pytest.mark.asyncio
+async def test_long_media_post_is_split_instead_of_dropped(application, media_deps):
+    app, bot = application
+    long_caption = " ".join(f"Deutscher Satz {i}." for i in range(150))
+
+    await dispatch(app, photo_post(long_caption))
+
+    copies = bot.calls_to("copyMessage")
+    assert len(copies) == len(LANGUAGES)
+    assert all(visible_length(copy["caption"]) <= MessageLimit.CAPTION_LENGTH for copy in copies)
+    # The German caption is already too long for the footer - it must be left alone
+    # instead of being replaced by a truncated version.
+    assert bot.calls_to("editMessageCaption") == []
+
+    follow_ups = bot.calls_to("sendMessage")
+    assert follow_ups, "the caption overflow should be sent as follow-up messages"
+    assert all(visible_length(call["text"]) <= MessageLimit.CAPTION_LENGTH for call in follow_ups)
+    # Every language gets its whole text across the media caption and the follow-ups.
+    for lang in LANGUAGES:
+        language_parts = [copy["caption"] for copy in copies if copy["chat_id"] == lang.channel_id]
+        language_parts += [call["text"] for call in follow_ups if call["chat_id"] == lang.channel_id]
+        assert lang.footer in language_parts[-1]
+        assert " ".join("".join(language_parts).split()).endswith(" ".join(lang.footer.split()))
+
+
+@pytest.mark.asyncio
+async def test_text_post_parts_share_the_german_post_id(application):
+    app, bot = application
+    long_text = " ".join(f"Deutsches Wort {i}." for i in range(700))
+
+    with (
+        patch.object(text_channel, "insert_single2", AsyncMock(side_effect=range(77, 200))) as insert,
+        patch.object(text_channel, "query_replies", AsyncMock(return_value=None)),
+        patch.object(text_channel, "tweet_text", AsyncMock()) as tweet,
+        patch.object(text_channel, "translate_message",
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")) as translate,
+        patch("channel.recording.record_main_post", AsyncMock()),
+    ):
+        await dispatch(app, text_post(long_text))
+
+    # The German row is inserted first and gets post_id 77; every language part
+    # must be stored under that same post_id, or edits can never find it again.
+    assert insert.await_args_list[0].args[0].chat_id == GERMAN.channel_id
+    language_inserts = insert.await_args_list[1:]
+    assert language_inserts
+    assert all(call.kwargs["post_id"] == 77 for call in language_inserts)
+
+    sends = bot.calls_to("sendMessage")
+    assert sends
+    assert all(visible_length(call["text"]) <= MessageLimit.MAX_TEXT_LENGTH for call in sends)
+    assert len(sends) > len(LANGUAGES)  # the long text was split
+
+    # The German post is tweeted on the German account...
+    assert tweet.await_args_list[0].args[1] == "de"
+    # ...and each language account tweets its own translation, not the German text.
+    language_tweets = [call for call in tweet.await_args_list if call.args[1:] and call.args[1] != "de"]
+    assert language_tweets
+    for call in language_tweets:
+        lang_key = call.args[1]
+        assert call.args[0].lstrip().startswith(f"[{lang_key}]")
+
+
+@pytest.mark.asyncio
+async def test_failed_translation_is_reported_to_the_log_group(application):
+    app, bot = application
+
+    with (
+        patch.object(common, "get_post_id", AsyncMock(return_value=42)),
+        patch.object(common, "query_replies4", AsyncMock(return_value=None)),
+        patch.object(common, "insert_single2", AsyncMock(return_value=42)),
+        patch("channel.recording.record_main_post", AsyncMock()),
+        patch.object(common, "translate_message", AsyncMock(side_effect=RuntimeError("providers down"))),
+    ):
+        await dispatch(app, photo_post("Meldung, deren Übersetzung scheitert."))
+
+    reports = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    assert reports, f"expected an error report in {LOG_GROUP}"
+    assert all(call.get("message_thread_id") == THREAD_ID for call in reports)
+    assert "providers down" in reports[0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_media_group_caption_is_split():
+    bot = FakeBot()
+    posts = [Post(post_id=1, lang="de", msg_id=10, reply_id=None, file_type=PHOTO,
+                  file_id="file-1", text=" ".join(f"Satz {i}." for i in range(200)),
+                  media_group_id="mg-1", spoiler=False)]
+    context = SimpleNamespace(bot=bot, job=SimpleNamespace(name="mg-1", data=10))
+
+    with (
+        patch.object(common, "query_files", AsyncMock(return_value=posts)),
+        patch.object(common, "get_post_id2", AsyncMock(return_value=1)),
+        patch.object(common, "query_replies3", AsyncMock(return_value=None)),
+        patch.object(common, "insert_single3", AsyncMock()) as insert,
+        patch.object(common, "tweet_files", AsyncMock()),
+        patch.object(common, "translate_message",
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")),
+    ):
+        await common.share_in_other_channels(context)
+
+    albums = bot.calls_to("sendMediaGroup")
+    assert len(albums) == len(LANGUAGES)
+    assert insert.await_count == len(LANGUAGES)
+
+    follow_ups = bot.calls_to("sendMessage")
+    assert follow_ups
+    assert all(visible_length(call["text"]) <= MessageLimit.CAPTION_LENGTH for call in follow_ups)
+
+
+@pytest.mark.asyncio
+async def test_media_edit_uses_the_post_id_mapping(application):
+    app, bot = application
+    edited = photo_post("Neue Bildunterschrift #tag", message_id=600)
+    edited["media_group_id"] = "mg-7"
+
+    with (
+        patch.object(common, "get_msg_id",
+                     AsyncMock(side_effect=lambda de_id, lang: {"en": 9001, "tr": 9002}.get(lang))) as mapping,
+        patch.object(common, "get_file_id", AsyncMock(return_value="photo-1")),
+        patch.object(common, "update_post", AsyncMock()),
+        patch.object(common, "translate_message", AsyncMock(return_value="<b>Neue Übersetzung</b>")),
+        patch.object(common, "log_error", AsyncMock()) as log,
+    ):
+        update = Update.de_json({"update_id": 8, "edited_channel_post": edited}, app.bot)
+        context = SimpleNamespace(bot=bot, job=SimpleNamespace(data=update))
+        await common._apply_channel_edit(context)
+
+    # One lookup per language, each edit goes to that language's message - never
+    # to a neighbour shifted by an earlier failed post.
+    assert mapping.await_count == len(LANGUAGES)
+    assert {call["message_id"] for call in bot.calls_to("editMessageCaption")} == {9001, 9002}
+    assert log.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_text_edit_is_truncated_to_the_limit():
+    bot = FakeBot()
+    update = Update.de_json({"update_id": 7, "edited_channel_post": text_post("x")}, bot)
+    context = SimpleNamespace(bot=bot, job=SimpleNamespace(data=update))
+
+    with (
+        patch.object(text_channel, "get_msg_id", AsyncMock(return_value=321)),
+        patch.object(text_channel, "update_text", AsyncMock()),
+        patch.object(text_channel, "translate_message",
+                     AsyncMock(return_value=" ".join(f"Wort {i}." for i in range(2000)))),
+    ):
+        await text_channel._apply_channel_edit_text(context)
+
+    edits = bot.calls_to("editMessageText")
+    assert len(edits) == len(LANGUAGES)
+    assert all(visible_length(edit["text"]) <= MessageLimit.MAX_TEXT_LENGTH for edit in edits)

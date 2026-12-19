@@ -18,7 +18,8 @@ MAX_LOG_MESSAGE_LENGTH: Final[int] = 3900
 
 
 def sanitize_text(text: str = None) -> str:
-    return "" if text is None else re.sub(GERMAN.footer, "", text)
+    # The footer is plain text, not a pattern - escape its punctuation.
+    return "" if text is None else re.sub(re.escape(GERMAN.footer), "", text)
 
 
 def sanitize_hashtag(lang_key: str, text: str) -> str:

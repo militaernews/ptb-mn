@@ -69,11 +69,16 @@ async def query_files(meg_id: str, conn: Connection) -> List[Post]:
 
 
 @db
-async def query_replies(msg_id: int, lang_key: str, conn: Connection) -> int:
-    res = await conn.fetchrow("select p.reply_id from posts p where p.msg_id=$1 and p.lang=$2",
-                              msg_id, lang_key)
+async def query_replies(msg_id: int, lang_key: str, conn: Connection) -> Optional[int]:
+    """The message id to reply to in *lang_key*: the language counterpart of the
+    post the German message replied to (same lookup as query_replies4).
+    """
+    res = await conn.fetchrow(
+        "select p.msg_id from posts p where p.lang=$1 and p.post_id = "
+        "(select pp.post_id from posts pp where pp.msg_id=$2 and pp.lang='de')",
+        lang_key, msg_id)
     logging.info(f">>> query_replies: {res}")
-    return res
+    return res[0] if res is not None else None
 
 
 @db
@@ -231,7 +236,8 @@ async def insert_single3(msg_id: int, reply_id: int, msg: Message, meg_id: str =
 
 
 @db
-async def insert_single2(msg: Message, lang_key: str = GERMAN.lang_key, conn: Connection = None):
+async def insert_single2(msg: Message, lang_key: str = GERMAN.lang_key, post_id: int = None,
+                         conn: Connection = None):
     if len(msg.photo) != 0:
         file_type = PHOTO
         file_id = msg.photo[-1].file_id
@@ -256,7 +262,7 @@ async def insert_single2(msg: Message, lang_key: str = GERMAN.lang_key, conn: Co
 
     # add text aswell?
     return await insert_single(msg_id=msg.id, meg_id=msg.media_group_id, reply_id=reply_id, file_type=file_type,
-                               file_id=file_id, lang_key=lang_key, text=text,
+                               file_id=file_id, lang_key=lang_key, post_id=post_id, text=text,
                                spoiler=msg.has_media_spoiler or False)
 
 

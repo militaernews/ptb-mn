@@ -6,7 +6,7 @@ from typing import DefaultDict, Dict, List
 
 from data.db import (insert_single3, insert_single2, query_replies3,
                      get_post_id, query_files, get_post_id2, query_replies4, get_msg_id, get_file_id,
-                     update_post, get_media_group_msg_ids)
+                     update_post)
 from data.lang import GERMAN, LANGUAGES
 from data.model import Post, PHOTO, VIDEO, ANIMATION
 from settings.config import DIVIDER, CHANNEL_SOURCE
@@ -322,25 +322,13 @@ async def _apply_channel_edit(context: CallbackContext):
     old_file_id = await get_file_id(edited.id)
     file_changed = new_file is not None and old_file_id != new_file.file_id
 
-    # Determine whether this post belongs to a media group
-    media_group_id = edited.media_group_id
-
     for lang in LANGUAGES:
         msg = None
 
-        if media_group_id is not None:
-            # For media groups, retrieve all message IDs in this album for the target language
-            # and find the position of the edited DE message within the album so we can edit
-            # the corresponding message in the other language channels.
-            de_msg_ids = await get_media_group_msg_ids(media_group_id, GERMAN.lang_key)
-            lang_msg_ids = await get_media_group_msg_ids(media_group_id, lang.lang_key)
-            try:
-                position = de_msg_ids.index(edited.id)
-                msg_id = lang_msg_ids[position] if position < len(lang_msg_ids) else None
-            except ValueError:
-                msg_id = None
-        else:
-            msg_id = await get_msg_id(edited.id, lang.lang_key)
+        # The language message is the one sharing this German message's post_id -
+        # exact even for album items, and unlike mapping album positions it can't
+        # hit the wrong message when one language post failed to publish.
+        msg_id = await get_msg_id(edited.id, lang.lang_key)
 
         if msg_id is None:
             continue
