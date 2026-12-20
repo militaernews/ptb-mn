@@ -18,7 +18,7 @@ from telegram.constants import MessageLimit
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext, ContextTypes
 from util.dictionary import replace_name
-from util.helper import log_error, get_tg_file_id, send_text_parts
+from util.helper import log_error, log_warning, get_tg_file_id, send_text_parts
 from util.patterns import HASHTAG, WHITESPACE, PATTERN_HTMLTAG
 from ptbkit import split_html, truncate_html, visible_length
 from util.translation import flag_to_hashtag, translate_message, segment_text
@@ -72,8 +72,12 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
             # The post already uses (nearly) the whole caption - adding the footer
             # would exceed the limit and the edit would be rejected.
             caption_with_footer = formatted_text
-        if visible_length(caption_with_footer) > MessageLimit.CAPTION_LENGTH:
-            logging.warning("German post is too long for a caption even without the footer; not editing it")
+        length = visible_length(caption_with_footer)
+        if length > MessageLimit.CAPTION_LENGTH:
+            await log_warning(
+                context,
+                f"ptb-mn: caption of German post {update.channel_post.message_id} is too long "
+                f"({length}/{MessageLimit.CAPTION_LENGTH}) - not edited")
         else:
             await update.channel_post.edit_caption(caption_with_footer)
     except TelegramError as e:
@@ -165,7 +169,10 @@ async def post_channel_english(update: Update, context: CallbackContext):
             elif visible_length(formatted_caption) <= MessageLimit.CAPTION_LENGTH:
                 await update.channel_post.edit_caption(formatted_caption)
             else:
-                logging.warning("German album caption is too long; not editing it")
+                await log_warning(
+                    context,
+                    f"ptb-mn: album caption of German post {update.channel_post.message_id} is too long "
+                    f"({visible_length(formatted_caption)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
         except Exception as e:
             await log_error("edit Caption", context, GERMAN, e, update, )
 
@@ -322,6 +329,7 @@ async def _apply_channel_edit(context: CallbackContext):
     old_file_id = await get_file_id(edited.id)
     file_changed = new_file is not None and old_file_id != new_file.file_id
 
+    truncated: List[str] = []
     for lang in LANGUAGES:
         msg = None
 
@@ -338,6 +346,9 @@ async def _apply_channel_edit(context: CallbackContext):
                 if original_caption is not None:
                     translated_text = f"{await translate_message(lang.lang_key, original_caption, lang.lang_key_deepl, lang_username=lang.username)}{DIVIDER}{lang.footer}"
                     # An edit can't add messages for the overflow, so it has to fit.
+                    length = visible_length(translated_text)
+                    if length > MessageLimit.CAPTION_LENGTH:
+                        truncated.append(f"{lang.lang_key} ({length})")
                     translated_text = truncate_html(translated_text, MessageLimit.CAPTION_LENGTH, ellipsis="…")
                 else:
                     translated_text = None
@@ -373,6 +384,12 @@ async def _apply_channel_edit(context: CallbackContext):
             if msg is not None:
                 await update_post(msg, lang.lang_key)
 
+    if truncated:
+        await log_warning(
+            context,
+            f"ptb-mn: edit of post {edited.id} had to be truncated to Telegram's caption limit "
+            f"for: {', '.join(truncated)}")
+
     try:
         # not sure if this will cause eternal triggering, hopefully not
         text = None if original_caption is None else flag_to_hashtag(original_caption)
@@ -384,7 +401,10 @@ async def _apply_channel_edit(context: CallbackContext):
             elif visible_length(text) <= MessageLimit.CAPTION_LENGTH:
                 await edited.edit_caption(text)
             else:
-                logging.warning("German post is too long for a caption; not editing it")
+                await log_warning(
+                    context,
+                    f"ptb-mn: German post {edited.id} is too long for a caption "
+                    f"({visible_length(text)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
 
         await update_post(edited)
     except TelegramError as e:

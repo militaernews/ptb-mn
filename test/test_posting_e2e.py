@@ -228,8 +228,10 @@ async def test_long_media_post_is_split_instead_of_dropped(application, media_de
     assert len(copies) == len(LANGUAGES)
     assert all(visible_length(copy["caption"]) <= MessageLimit.CAPTION_LENGTH for copy in copies)
     # The German caption is already too long for the footer - it must be left alone
-    # instead of being replaced by a truncated version.
+    # instead of being replaced by a truncated version, and the bot log gets a warning.
     assert bot.calls_to("editMessageCaption") == []
+    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    assert warnings and "too long" in warnings[0]["text"]
 
     follow_ups = bot.calls_to("sendMessage")
     assert follow_ups, "the caption overflow should be sent as follow-up messages"
@@ -368,6 +370,10 @@ async def test_text_edit_is_truncated_to_the_limit():
     edits = bot.calls_to("editMessageText")
     assert len(edits) == len(LANGUAGES)
     assert all(visible_length(edit["text"]) <= MessageLimit.MAX_TEXT_LENGTH for edit in edits)
+
+    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    assert len(warnings) == 1
+    assert "truncated" in warnings[0]["text"]
 
 
 @pytest.mark.asyncio

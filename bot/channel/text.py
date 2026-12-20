@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from collections import defaultdict
-from typing import DefaultDict
+from typing import DefaultDict, List
 
 from telegram import Update, Message
 from telegram.constants import MessageLimit
@@ -14,7 +14,7 @@ from data.db import query_replies, insert_single2, update_text, get_msg_id
 from data.lang import LANGUAGES, GERMAN
 from settings.config import DIVIDER
 from social.twitter import tweet_text
-from util.helper import sanitize_text, log_error
+from util.helper import sanitize_text, log_error, log_warning
 from util.patterns import WHITESPACE, HASHTAG, FLAG_EMOJI
 from ptbkit import split_html, truncate_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, segment_text
@@ -58,7 +58,10 @@ async def post_channel_text(update: Update, context: CallbackContext):
             # and leave the post alone if even the text alone is too long.
             candidate = text_ger
         if visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
-            logging.warning("German post is too long for a text message; not editing it")
+            await log_warning(
+                context,
+                f"ptb-mn: German text post {update.channel_post.message_id} is too long "
+                f"({visible_length(candidate)}/{MessageLimit.MAX_TEXT_LENGTH}) - not edited")
         else:
             await update.channel_post.edit_text(candidate)
     except TelegramError as e:
@@ -153,11 +156,14 @@ async def _apply_channel_edit_text(context: CallbackContext):
 
     logging.info(f"original caption::: {text}", )
 
+    truncated: List[str] = []
     for lang in LANGUAGES:
         async with _post_locks[update.edited_channel_post.id]:
             try:
                 translated_text = f"{await translate_message(lang.lang_key, text, lang.lang_key_deepl, lang_username=lang.username)}{DIVIDER}{lang.footer}"
                 # An edit can't add messages for the overflow, so it has to fit.
+                if visible_length(translated_text) > MessageLimit.MAX_TEXT_LENGTH:
+                    truncated.append(f"{lang.lang_key} ({visible_length(translated_text)})")
                 translated_text = truncate_html(translated_text, MessageLimit.MAX_TEXT_LENGTH, ellipsis="…")
                 msg_id = await get_msg_id(update.edited_channel_post.id, lang.lang_key)
                 await context.bot.edit_message_text(
@@ -170,3 +176,9 @@ async def _apply_channel_edit_text(context: CallbackContext):
             except TelegramError as e:
                 if not e.message.startswith("Message is not modified"):
                     await log_error("edit text", context, lang, e, update, )
+
+    if truncated:
+        await log_warning(
+            context,
+            f"ptb-mn: edit of post {update.edited_channel_post.id} had to be truncated to "
+            f"Telegram's text limit for: {', '.join(truncated)}")

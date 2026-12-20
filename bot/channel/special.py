@@ -9,7 +9,7 @@ from telegram import Update
 from telegram.constants import MessageLimit
 from telegram.ext import CallbackContext
 from util.dictionary import replace_name
-from util.helper import log_error, send_text_parts
+from util.helper import log_error, log_warning, send_text_parts
 from util.patterns import BREAKING, PATTERN_HTMLTAG
 from ptbkit import split_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, translate, segment_text
@@ -147,7 +147,10 @@ async def post_info(update: Update, context: CallbackContext):
             msg = await update.channel_post.edit_caption(text)
         else:
             # Don't truncate the pinned info post - pin it as it is.
-            logging.warning("Info post is too long for a caption; pinning it without the header")
+            await log_warning(
+                context,
+                f"ptb-mn: info post {update.channel_post.message_id} is too long for a caption "
+                f"({visible_length(text)}/{MessageLimit.CAPTION_LENGTH}) - pinned without the header")
             msg = update.channel_post
         await msg.pin()
     except Exception as e:

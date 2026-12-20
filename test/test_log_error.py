@@ -78,3 +78,31 @@ async def test_send_text_parts_chains_replies():
     assert result == sent
     assert [call.kwargs["reply_to_message_id"] for call in bot.send_message.call_args_list] == [10, 11]
     assert [call.kwargs["text"] for call in bot.send_message.call_args_list] == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_log_warning_posts_to_the_log_group_topic():
+    from bot.settings.config import LOG_GROUP, THREAD_ID
+    from bot.util.helper import log_warning
+
+    context = MagicMock()
+    context.bot.send_message = AsyncMock()
+
+    await log_warning(context, "caption too long")
+
+    args, kwargs = context.bot.send_message.call_args
+    assert args[0] == LOG_GROUP
+    assert "caption too long" in args[1]
+    # Plain text: the interpolated ids and lengths must not be parsed as HTML.
+    assert kwargs["parse_mode"] is None
+    assert kwargs["message_thread_id"] == THREAD_ID
+
+
+@pytest.mark.asyncio
+async def test_log_warning_never_raises_when_telegram_rejects_the_message():
+    from bot.util.helper import log_warning
+
+    context = MagicMock()
+    context.bot.send_message = AsyncMock(side_effect=BadRequest("nope"))
+
+    await log_warning(context, "boom")  # must not raise

@@ -216,6 +216,20 @@ async def log_error(action: str, context: CallbackContext, lang: Language | str,
             logging.error(f"log_error: fallback plain-text send also failed: {fallback_error}")
 
 
+async def log_warning(context: CallbackContext, text: str):
+    """Post an operational warning to the bot log topic - best effort, never raises.
+
+    Plain text on purpose: the values interpolated by callers (lengths, ids,
+    languages) must not be parsed as HTML.
+    """
+    logging.warning(text)
+    try:
+        await context.bot.send_message(LOG_GROUP, f"⚠️ {text}",
+                                       parse_mode=None, message_thread_id=THREAD_ID or None)
+    except Exception as e:
+        logging.error(f"log_warning: failed to send the warning to LOG_GROUP: {e}")
+
+
 async def send_text_parts(bot, chat_id: int, parts: List[str], reply_to_message_id: Optional[int] = None):
     """Send the overflow of a split caption/text as follow-up messages.
 
