@@ -20,7 +20,7 @@ from telegram.ext import CallbackContext, ContextTypes
 from util.dictionary import replace_name
 from util.helper import log_error, get_tg_file_id, send_text_parts
 from util.patterns import HASHTAG, WHITESPACE, PATTERN_HTMLTAG
-from util.telegram_text import split_html, truncate_html, visible_length
+from ptbkit import split_html, truncate_html, visible_length
 from util.translation import flag_to_hashtag, translate_message, segment_text
 
 # Tracks the "live" (most recently edited) caption/text for a post that is still being

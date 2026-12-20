@@ -29,8 +29,8 @@ from data.lang import GERMAN, LANGUAGES  # noqa: E402
 from data.model import PHOTO, Post  # noqa: E402
 from main import register_news  # noqa: E402
 from settings.config import LOG_GROUP, THREAD_ID  # noqa: E402
-from util.flood_safe_bot import FloodSafeBot  # noqa: E402
-from util.telegram_text import visible_length  # noqa: E402
+from ptbkit.flood import FloodSafeBot  # noqa: E402
+from ptbkit import visible_length  # noqa: E402
 
 
 class FakeBot(FloodSafeBot):
@@ -225,7 +225,7 @@ async def test_text_post_parts_share_the_german_post_id(application):
         patch.object(text_channel, "query_replies", AsyncMock(return_value=None)),
         patch.object(text_channel, "tweet_text", AsyncMock()) as tweet,
         patch.object(text_channel, "translate_message",
-                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")) as translate,
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")),
         patch("channel.recording.record_main_post", AsyncMock()),
     ):
         await dispatch(app, text_post(long_text))

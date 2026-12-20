@@ -27,7 +27,7 @@ from private.synthesize import register_synthesize
 from private.video_downloader import register_video_downloader
 from settings.config import ADMINS, TOKEN, CONTAINER
 from util.argos_setup import install_argos_models
-from util.flood_safe_bot import FloodSafeBot
+from ptbkit.flood import FloodSafeBot
 from util.patterns import ADVERTISEMENT_PATTERN, ANNOUNCEMENT_PATTERN, BREAKING_PATTERN, INFO_PATTERN
 from util.reporting import REPORTER
 

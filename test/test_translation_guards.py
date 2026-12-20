@@ -5,7 +5,6 @@ German source, CJK contamination, dropped placeholders or a mangled line
 structure all have to be rejected, otherwise a corrupted post goes live.
 """
 
-import pytest
 
 from bot.util.translation import (
     _extract_flag_tokens,

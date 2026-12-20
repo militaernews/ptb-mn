@@ -10,7 +10,7 @@ from telegram.ext import CommandHandler, ConversationHandler, filters, MessageHa
 from data.lang import GERMAN, LANGUAGES
 from settings.config import ADMINS
 from util.strings import STRINGS
-from util.telegram_text import visible_length
+from ptbkit import visible_length
 from util.translation import translate
 
 ADVERTISEMENT_MEDIA: Final[str] = "new_ADVERTISEMENT_MEDIA"

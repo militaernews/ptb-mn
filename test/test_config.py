@@ -1,18 +1,11 @@
-"""Unit tests for the config helpers."""
+"""Unit tests for the config wiring."""
 
-from bot.settings.config import log_group_chat_id
+from ptbkit import chat_id
 
-
-def test_bare_supergroup_id_gets_the_100_prefix():
-    assert log_group_chat_id(1338514957) == -1001338514957
+from bot.settings.config import LOG_GROUP, LOG_GROUP_ID
 
 
-def test_full_chat_id_is_left_alone():
-    assert log_group_chat_id(-1001338514957) == -1001338514957
-    assert log_group_chat_id(-1001739784948) == -1001739784948
-
-
-def test_other_negative_ids_are_left_alone():
-    # e.g. a channel id or a plain group id
-    assert log_group_chat_id(-1001258430463) == -1001258430463
-    assert log_group_chat_id(-42) == -42
+def test_log_group_is_normalized_to_a_chat_id():
+    # chat_id() itself is tested in ptb-kit; this checks the bot wires it up.
+    assert LOG_GROUP == chat_id(LOG_GROUP_ID)
+    assert LOG_GROUP < 0

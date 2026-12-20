@@ -11,7 +11,7 @@ from telegram.ext import CallbackContext
 from util.dictionary import replace_name
 from util.helper import log_error, send_text_parts
 from util.patterns import BREAKING, PATTERN_HTMLTAG
-from util.telegram_text import split_html, visible_length
+from ptbkit import split_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, translate, segment_text
 
 AD_PATTERN = re.compile(r"#werbung", re.IGNORECASE)

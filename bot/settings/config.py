@@ -2,7 +2,7 @@ from os import getenv, environ
 from typing import Final, FrozenSet
 
 from dotenv import load_dotenv
-from ptbkit import admin_ids
+from ptbkit import admin_ids, chat_id
 
 load_dotenv()
 
@@ -20,15 +20,10 @@ RES_PATH: Final[str] = getenv("RES_PATH", "./res")
 CHANNEL_SOURCE: Final[int] = int(getenv('CHANNEL_SOURCE'))
 
 
-def log_group_chat_id(value: int) -> int:
-    """Telegram supergroup ids carry a -100 prefix; deployments often configure
-    LOG_GROUP_ID without it, which makes send_message fail with "Chat not found".
-    """
-    return int(f"-100{value}") if value > 0 else value
-
-
 LOG_GROUP_ID: Final[int] = int(getenv('LOG_GROUP_ID', -1001338514957))
-LOG_GROUP: Final[int] = log_group_chat_id(LOG_GROUP_ID)
+# LOG_GROUP_ID is configured without its -100 prefix in some deployments;
+# ptbkit.chat_id adds it so send_message doesn't fail with "Chat not found".
+LOG_GROUP: Final[int] = chat_id(LOG_GROUP_ID) or 0
 THREAD_ID: Final[int] = int(getenv('THREAD_ID', 457))  # PTB-MN topic
 PROTOCOL_CHAT: Final[int] = int(getenv('PROTOCOL_CHAT', 0))
 # Comma-separated ids; the older JSON array form ([1, 2]) still works

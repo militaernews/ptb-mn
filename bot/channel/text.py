@@ -16,7 +16,7 @@ from settings.config import DIVIDER
 from social.twitter import tweet_text
 from util.helper import sanitize_text, log_error
 from util.patterns import WHITESPACE, HASHTAG, FLAG_EMOJI
-from util.telegram_text import split_html, truncate_html, visible_length
+from ptbkit import split_html, truncate_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, segment_text
 
 from util.dictionary import replace_name
