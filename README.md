@@ -19,7 +19,8 @@ The bot covers the core posting pipeline:
 * **Media handling:** downloads images and videos from social networks (Twitter/X, Instagram, YouTube).
 * **Promotion:** publishes promotional posts and partner adverts.
 * **Memes:** posts memes to the meme channel.
-* **Private chat:** admin tools such as `/synthesize`, in English or German depending on the user's Telegram language.
+* **Moderation:** `@admin` warn/unwarn/ban actions in the discussion groups linked to the channels.
+* **Private chat:** admin tools such as `/synthesize`, `/status`, `/retry` and `/delete`, in English or German depending on the user's Telegram language.
 
 ## Running it
 

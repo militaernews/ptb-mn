@@ -19,6 +19,16 @@ def mock_env_vars():
         yield
 
 
+@pytest.fixture(autouse=True)
+def clear_translation_cache():
+    # translate() caches successful results, so a previous test's translation
+    # would otherwise be served instead of exercising the mocked providers.
+    from bot.util.translation import clear_translation_cache as clear
+    clear()
+    yield
+    clear()
+
+
 @pytest.mark.parametrize(
     "input_text, expected_processed, expected_tokens",
     [

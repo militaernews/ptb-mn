@@ -454,6 +454,55 @@ async def handoff_mark_processed(message_id: int, conn: Connection = None) -> No
 
 
 @db
+async def handoff_enqueue(message_id: int, media_group_id: str = None, conn: Connection = None) -> None:
+    """Queue a German channel post for the handoff pipeline (again)."""
+    await conn.execute(
+        "insert into channel_handoff(message_id, media_group_id) values ($1, $2) "
+        "on conflict (message_id) do update set processed_at = null, "
+        "media_group_id = excluded.media_group_id",
+        message_id, media_group_id)
+
+
+@db
+async def get_post_rows(de_msg_id: int, conn: Connection = None) -> List[Post]:
+    """Every stored message of the post whose German message is *de_msg_id*.
+
+    For an album all its German items (and their language copies) belong to the
+    same post from an admin's point of view, even though each item has its own
+    post_id.
+    """
+    german = await conn.fetchrow(
+        "select post_id, media_group_id from posts where msg_id=$1 and lang='de'", de_msg_id)
+    if german is None:
+        return []
+    if german["media_group_id"]:
+        rows = await conn.fetch(
+            "select * from posts p where p.post_id in "
+            "(select pp.post_id from posts pp where pp.lang='de' and pp.media_group_id=$1)",
+            german["media_group_id"])
+    else:
+        rows = await conn.fetch("select * from posts p where p.post_id=$1", german["post_id"])
+    return [Post(**row) for row in rows]
+
+
+@db
+async def delete_post_rows(de_msg_id: int, conn: Connection = None) -> int:
+    """Delete the stored rows of the post whose German message is *de_msg_id*."""
+    german = await conn.fetchrow(
+        "select post_id, media_group_id from posts where msg_id=$1 and lang='de'", de_msg_id)
+    if german is None:
+        return 0
+    if german["media_group_id"]:
+        result = await conn.execute(
+            "delete from posts where post_id in "
+            "(select pp.post_id from posts pp where pp.lang='de' and pp.media_group_id=$1)",
+            german["media_group_id"])
+    else:
+        result = await conn.execute("delete from posts where post_id=$1", german["post_id"])
+    return int(result.split()[-1]) if result else 0
+
+
+@db
 async def record_main_post(message_id: int, text: str, posted_at, conn: Connection = None) -> None:
     """Remember a post published to the GERMAN channel - ptb-suggest's topic
     dedup compares against these (a bot cannot read channel history)."""

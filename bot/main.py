@@ -7,6 +7,7 @@ from telegram import LinkPreviewOptions
 from telegram.constants import ParseMode
 from telegram.ext import MessageHandler, Defaults, ApplicationBuilder, filters, CommandHandler, PicklePersistence, \
     Application
+from telegram.request import HTTPXRequest
 
 from channel.common import edit_channel, post_channel_english
 from channel.handoff import register_handoff
@@ -16,13 +17,17 @@ from channel.text import edit_channel_text, post_channel_text
 from data.lang import GERMAN
 from data.db import init_db
 from private.advertisement import register_advertisement
+from private.manage import register_manage
+from private.moderation import register_moderation
 from private.promo import register_promo
 from private.setup import set_cmd
 from private.start import register_start
+from private.status import register_status
 from private.synthesize import register_synthesize
 from private.video_downloader import register_video_downloader
 from settings.config import ADMINS, TOKEN, CONTAINER
 from util.argos_setup import install_argos_models
+from util.flood_safe_bot import FloodSafeBot
 from util.patterns import ADVERTISEMENT_PATTERN, ANNOUNCEMENT_PATTERN, BREAKING_PATTERN, INFO_PATTERN
 from util.reporting import REPORTER
 
@@ -77,11 +82,17 @@ def register_news(application: Application):
 
 
 def main():
-    application = (ApplicationBuilder().token(TOKEN)
-                   .defaults(
-        Defaults(parse_mode=ParseMode.HTML, link_preview_options=LinkPreviewOptions(is_disabled=True)))
-              .persistence(PicklePersistence(filepath="persistence"))
-                   .read_timeout(50).get_updates_read_timeout(50)
+    # A custom bot: FloodSafeBot waits out Telegram flood limits on every API
+    # call. The request settings the builder used to take have to move here.
+    bot = FloodSafeBot(
+        token=TOKEN,
+        request=HTTPXRequest(read_timeout=50),
+        get_updates_request=HTTPXRequest(read_timeout=50),
+        defaults=Defaults(parse_mode=ParseMode.HTML,
+                          link_preview_options=LinkPreviewOptions(is_disabled=True)),
+    )
+    application = (ApplicationBuilder().bot(bot)
+                   .persistence(PicklePersistence(filepath="persistence"))
                    .build())
 
     # Admin command for setting up custom commands
@@ -89,6 +100,13 @@ def main():
 
     # Register core posting pipeline handlers
     register_news(application)
+
+    # Admin tools: /status, /retry and /delete in private chats
+    register_status(application)
+    register_manage(application)
+
+    # Moderation (@admin warn/ban actions) in the linked discussion groups
+    register_moderation(application)
 
     # Run the same pipeline for GERMAN-channel posts made by other bots (ptb-suggest)
     register_handoff(application)

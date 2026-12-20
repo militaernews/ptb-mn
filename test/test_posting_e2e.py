@@ -13,8 +13,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from telegram import Bot, Update
+from telegram import Update
 from telegram.constants import MessageLimit, ParseMode
+from telegram.error import RetryAfter
 from telegram.ext import ApplicationBuilder, Defaults
 
 # Import the bot the way it runs in production (python -m bot.main / python main.py
@@ -28,24 +29,30 @@ from data.lang import GERMAN, LANGUAGES  # noqa: E402
 from data.model import PHOTO, Post  # noqa: E402
 from main import register_news  # noqa: E402
 from settings.config import LOG_GROUP, THREAD_ID  # noqa: E402
+from util.flood_safe_bot import FloodSafeBot  # noqa: E402
 from util.telegram_text import visible_length  # noqa: E402
 
 
-class FakeBot(Bot):
-    """A Bot whose HTTP layer is replaced: it records every API call and answers
-    with plausible Telegram responses, so the real PTB message machinery runs."""
+class FakeBot(FloodSafeBot):
+    """A FloodSafeBot whose network is replaced: it records every API call and
+    answers with plausible Telegram responses, so the real PTB machinery - and
+    the real flood-wait retry - runs."""
 
-    def __init__(self):
-        super().__init__(token="0:test")
-        # Same default the bot's ApplicationBuilder sets in main().
-        self._defaults = Defaults(parse_mode=ParseMode.HTML)
+    def __init__(self, flood_on: str | None = None):
+        super().__init__(token="0:test", defaults=Defaults(parse_mode=ParseMode.HTML))
         # TelegramObject only allows underscore attributes after freezing.
         self._calls = []
         self._next_message_id = 1000
+        self._flood_on = flood_on
+        self._attempts = {}
 
     @property
     def calls(self):
         return self._calls
+
+    @property
+    def attempts(self):
+        return self._attempts
 
     def _new_id(self) -> int:
         self._next_message_id += 1
@@ -63,7 +70,10 @@ class FakeBot(Bot):
             message["caption"] = data["caption"]
         return message
 
-    async def _do_post(self, endpoint, data, **kwargs):
+    async def _post_once(self, endpoint, data, **kwargs):
+        self._attempts[endpoint] = self._attempts.get(endpoint, 0) + 1
+        if self._flood_on == endpoint and self._attempts[endpoint] == 1:
+            raise RetryAfter(retry_after=0)
         data = dict(data)
         self.calls.append(SimpleNamespace(endpoint=endpoint, data=data))
 
@@ -107,12 +117,17 @@ def text_post(text: str, message_id: int = 501) -> dict:
     }
 
 
-@pytest.fixture
-async def application():
-    bot = FakeBot()
+async def make_application(bot: FakeBot):
     app = ApplicationBuilder().bot(bot).build()
     await app.initialize()
     register_news(app)
+    return app
+
+
+@pytest.fixture
+async def application():
+    bot = FakeBot()
+    app = await make_application(bot)
     try:
         yield app, bot
     finally:
@@ -158,6 +173,21 @@ async def test_short_media_post_is_copied_to_every_language(application, media_d
     german_edits = [call for call in bot.calls_to("editMessageCaption") if call["chat_id"] == GERMAN.channel_id]
     assert len(german_edits) == 1
     assert GERMAN.footer in german_edits[0]["caption"]
+
+
+@pytest.mark.asyncio
+async def test_flood_wait_is_retried_instead_of_dropping_the_post(media_deps):
+    # The first copyMessage is answered with 429 + retry_after by the fake network.
+    bot = FakeBot(flood_on="copyMessage")
+    app = await make_application(bot)
+    try:
+        with patch("asyncio.sleep", AsyncMock()):
+            await dispatch(app, photo_post("Kurze Meldung aus dem Kanal."))
+    finally:
+        await app.shutdown()
+
+    assert bot.attempts["copyMessage"] == len(LANGUAGES) + 1
+    assert len(bot.calls_to("copyMessage")) == len(LANGUAGES)
 
 
 @pytest.mark.asyncio

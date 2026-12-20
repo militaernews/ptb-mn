@@ -24,9 +24,10 @@ import logging
 import os
 import re
 import time
+from collections import OrderedDict
 from difflib import SequenceMatcher
 from json import loads, load
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Final, List, Optional, Tuple
 
 import argostranslate.translate
 import httpx
@@ -209,6 +210,11 @@ GOOGLE_COOLDOWN_SECONDS = 10 * 60
 _google_blocked_until = 0.0
 
 
+def google_cooldown_remaining() -> float:
+    """Seconds left before Google Translate is tried again after a 429."""
+    return max(0.0, _google_blocked_until - time.monotonic())
+
+
 async def translate_google(text: str, target_lang: str) -> str:
     """Translation via Google's JSON endpoint (the one the Google Translate
     browser extension uses). Async with a timeout - deep_translator's scraper
@@ -242,6 +248,11 @@ _argos_lock = asyncio.Lock()
 async def translate_argos_async(text: str, target_lang: str) -> str:
     async with _argos_lock:
         return await asyncio.wait_for(asyncio.to_thread(translate_argos, text, target_lang), ARGOS_TIMEOUT_SECONDS)
+
+
+def argos_busy() -> bool:
+    """Whether an Argos translation is currently holding the (single) model lock."""
+    return _argos_lock.locked()
 
 
 def translate_argos(text: str, target_lang: str) -> str:
@@ -546,11 +557,59 @@ async def _translate_by_lines(flag_protected: str, target_lang: str) -> Optional
     return "\n".join(_rewrap_line(source, line) for source, line in zip(source_lines, translated))
 
 
+# ---------------------------------------------------------------------------
+# Translation cache
+# ---------------------------------------------------------------------------
+# Edits, retries and repeated snippets re-translate identical text for the
+# same language over and over, and every miss runs the full provider cascade.
+# A small in-memory LRU absorbs that; it is deliberately not persisted - news
+# text ages out quickly and a restart simply starts cold again.
+TRANSLATION_CACHE_SIZE: Final[int] = 512
+
+_translation_cache: "OrderedDict[Tuple[str, str], str]" = OrderedDict()
+_cache_hits = 0
+_cache_misses = 0
+
+
+def clear_translation_cache() -> None:
+    global _cache_hits, _cache_misses
+    _translation_cache.clear()
+    _cache_hits = _cache_misses = 0
+
+
+def translation_cache_stats() -> Tuple[int, int, int]:
+    """(entries, hits, misses) of the in-memory translation cache."""
+    return len(_translation_cache), _cache_hits, _cache_misses
+
+
+def _cache_lookup(key: Tuple[str, str]) -> Optional[str]:
+    global _cache_hits, _cache_misses
+    value = _translation_cache.get(key)
+    if value is None:
+        _cache_misses += 1
+        return None
+    _translation_cache.move_to_end(key)
+    _cache_hits += 1
+    return value
+
+
+def _cache_store(key: Tuple[str, str], value: str) -> None:
+    _translation_cache[key] = value
+    _translation_cache.move_to_end(key)
+    while len(_translation_cache) > TRANSLATION_CACHE_SIZE:
+        _translation_cache.popitem(last=False)
+
+
 async def translate(target_lang: str, text: str, target_lang_deepl: str = None) -> str:
     logging.info("---------------------------- text ----------------------------")
     logging.info(text)
 
     sub_text = sanitize_text(text)
+    cache_key = (target_lang, sub_text)
+    cached = _cache_lookup(cache_key)
+    if cached is not None:
+        logging.info(f"translation cache hit for {target_lang}")
+        return cached
     translated_text = None
 
     # Placeholder-protecting all formatting (numbered ║N║ tokens for HTML tags/flag
@@ -585,6 +644,7 @@ async def translate(target_lang: str, text: str, target_lang_deepl: str = None) 
     translated_text = QUOT_PATTERN.sub(r'"', translated_text)
 
     logging.info(f"translated text ----------------- {text, tokens, sub_text, translated_text}")
+    _cache_store(cache_key, translated_text)
     return translated_text
 
 
