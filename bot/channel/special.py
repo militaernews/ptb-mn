@@ -27,7 +27,9 @@ async def breaking_news(update: Update, context: CallbackContext):
 
     try:
         # todo: reply??
-        parts_de = split_html(f"{formatted_text}{GERMAN.footer}", MessageLimit.CAPTION_LENGTH)
+        # The footer needs its own line - glued to the hashtags it reads as part
+        # of the last line (and pollutes downstream text analysis).
+        parts_de = split_html(f"{formatted_text}{DIVIDER}{GERMAN.footer}", MessageLimit.CAPTION_LENGTH)
         msg_de = await context.bot.send_photo(
             chat_id=GERMAN.channel_id,
             photo=open(breaking_photo_path, "rb"),

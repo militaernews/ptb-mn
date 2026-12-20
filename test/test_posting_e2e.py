@@ -24,7 +24,7 @@ from telegram.ext import ApplicationBuilder, Defaults
 BOT = os.path.join(os.path.dirname(__file__), "..", "bot")
 sys.path.insert(0, BOT)
 
-from channel import common, text as text_channel  # noqa: E402
+from channel import common, special, text as text_channel  # noqa: E402
 from data.lang import GERMAN, LANGUAGES  # noqa: E402
 from data.model import PHOTO, Post  # noqa: E402
 from main import register_news  # noqa: E402
@@ -402,3 +402,22 @@ async def test_add_poll_conversation_previews_and_publishes():
     assert polls[0]["question"] == "Wichtigste Frage?"
     assert [option.text for option in polls[0]["options"]] == ["Antwort A", "Antwort B"]
     insert.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_breaking_news_footer_starts_on_a_new_line(application):
+    app, bot = application
+    with (
+        patch.object(special, "insert_single2", AsyncMock()),
+        patch.object(special, "tweet_local_file", AsyncMock()),
+        patch.object(special, "translate_message",
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text}")),
+        patch("channel.recording.record_main_post", AsyncMock()),
+    ):
+        await dispatch(app, text_post(
+            "#EILMELDUNG 🚨\n\n🇷🇺🇺🇦🪫 Stromausfall im Süden der Ukraine.\n\n#Russland #Ukraine"))
+
+    german_photos = [call for call in bot.calls_to("sendPhoto") if call["chat_id"] == GERMAN.channel_id]
+    assert len(german_photos) == 1
+    # Not "#Ukraine🔰 Verpasse nichts!" - the footer is its own line.
+    assert "\n" + GERMAN.footer in german_photos[0]["caption"]
