@@ -69,14 +69,11 @@ def get_tg_file_id(update: Update):
 
 
 async def delete(context: CallbackContext):
-    if context.job.data is dict:
-        data = context.job.data[CHAT_ID]
-
+    data = context.job.data
+    if isinstance(data, dict):
+        await context.bot.delete_message(data[CHAT_ID], data[MSG_ID])
     else:
-        data = context.job.data
-
-    # try delete
-    await context.bot.delete_message(data, data)
+        await context.bot.delete_message(data, data)
 
 
 def remove_reply(func):
