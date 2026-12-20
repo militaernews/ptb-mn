@@ -81,6 +81,18 @@ class FakeBot(FloodSafeBot):
             return {"id": 1, "is_bot": True, "first_name": "Test", "username": "testbot",
                     "can_join_groups": True, "can_read_all_group_messages": False,
                     "supports_inline_queries": False}
+        if endpoint == "answerCallbackQuery":
+            return True
+        if endpoint == "editMessageReplyMarkup":
+            return True
+        if endpoint == "sendPoll":
+            return {**self._message(data), "poll": {
+                "id": "1", "question": data["question"],
+                "options": [{"text": option.text, "voter_count": 0, "persistent_id": str(i)}
+                            for i, option in enumerate(data["options"])],
+                "total_voter_count": 0, "is_closed": False, "is_anonymous": True,
+                "type": data.get("type", "regular"), "allows_multiple_answers": False,
+                "allows_revoting": False, "members_only": False}}
         if endpoint in {"sendMessage", "sendPhoto", "sendVideo", "sendAnimation",
                         "editMessageText", "editMessageCaption"}:
             return self._message(data)
@@ -136,6 +148,21 @@ async def application():
 
 async def dispatch(app, post: dict):
     await app.process_update(Update.de_json({"update_id": 1, "channel_post": post}, app.bot))
+
+
+async def dispatch_update(app, payload: dict):
+    await app.process_update(Update.de_json({"update_id": 2, **payload}, app.bot))
+
+
+def private_message(message_id: int, text: str, user_id: int = 42) -> dict:
+    message = {"message_id": message_id, "date": 1700000000,
+               "chat": {"id": user_id, "type": "private", "first_name": "Admin"},
+               "from": {"id": user_id, "is_bot": False, "first_name": "Admin"},
+               "text": text}
+    if text.startswith("/"):
+        # PTB recognises commands by their bot_command entity, not the text.
+        message["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]
+    return {"message": message}
 
 
 @pytest.fixture
@@ -341,3 +368,37 @@ async def test_text_edit_is_truncated_to_the_limit():
     edits = bot.calls_to("editMessageText")
     assert len(edits) == len(LANGUAGES)
     assert all(visible_length(edit["text"]) <= MessageLimit.MAX_TEXT_LENGTH for edit in edits)
+
+
+@pytest.mark.asyncio
+async def test_add_poll_conversation_previews_and_publishes():
+    from private import poll as poll_module
+
+    bot = FakeBot()
+    app = await make_application(bot)
+    try:
+        with (
+            patch.object(poll_module, "ADMINS", frozenset({42})),
+            patch.object(poll_module, "translate",
+                         AsyncMock(side_effect=lambda lang, text, *a: f"[{lang}] {text}")),
+            patch.object(poll_module, "insert_single2", AsyncMock()) as insert,
+        ):
+            poll_module.register_poll(app)
+            await dispatch_update(app, private_message(1, "/add_poll"))
+            await dispatch_update(app, private_message(2, "Wichtigste Frage?"))
+            await dispatch_update(app, private_message(3, "Antwort A\nAntwort B"))
+            await dispatch_update(app, {"callback_query": {
+                "id": "cb1", "from": {"id": 42, "is_bot": False, "first_name": "Admin"},
+                "chat_instance": "1", "data": "poll_publish_de",
+                "message": {"message_id": 999, "date": 1700000000,
+                            "chat": {"id": 42, "type": "private", "first_name": "Admin"},
+                            "text": "settings"}}})
+    finally:
+        await app.shutdown()
+
+    polls = bot.calls_to("sendPoll")
+    assert len(polls) == 1
+    assert polls[0]["chat_id"] == GERMAN.channel_id
+    assert polls[0]["question"] == "Wichtigste Frage?"
+    assert [option.text for option in polls[0]["options"]] == ["Antwort A", "Antwort B"]
+    insert.assert_awaited_once()

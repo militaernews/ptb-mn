@@ -54,5 +54,31 @@
   "synth.publish_failed": "❌ Publishing failed: {error}",
   "synth.published": "✅ Published to the channel!",
   "synth.discarded": "🚫 Post discarded.",
-  "synth.cancelled": "🚫 Synthesis assistant cancelled."
+  "synth.cancelled": "🚫 Synthesis assistant cancelled.",
+
+  "command.add_poll": "Create a translated poll",
+
+  "poll.start": "📊 Create a poll.\n\nSend me the question first. Cancel with /cancel.",
+  "poll.question_invalid": "The question must not be empty and at most {limit} characters long. Please send it again.",
+  "poll.ask_options": "Now send me the answer options – one per line (2 to {max}, at most {limit} characters each).",
+  "poll.options_invalid": "That doesn't work: {reason}.\n\nPlease send 2 to {max} options, one per line (at most {limit} characters each).",
+  "poll.reason_min": "at least 2 options are needed",
+  "poll.reason_max": "at most {max} options are allowed",
+  "poll.reason_long": "every option may be at most {limit} characters",
+  "poll.translating": "⏳ Translating the poll…",
+  "poll.settings": "⚙️ <b>Settings</b>\n\n❓ {question}\n\n{options}",
+  "poll.correct_set": "\n\n✅ Correct answer: {option}",
+  "poll.correct_missing": "⚠️ Please pick the correct answer first.",
+  "poll.on": "on",
+  "poll.off": "off",
+  "poll.button_multiple": "🔁 Multiple answers: {state}",
+  "poll.button_quiz": "🧠 Quiz: {state}",
+  "poll.button_publish_all": "📤 All channels",
+  "poll.button_publish_de": "🇩🇪 Only DE",
+  "poll.button_restart": "✏️ Start over",
+  "poll.button_cancel": "❌ Cancel",
+  "poll.translation_failed": "translation failed – it will not be posted",
+  "poll.cancelled": "🚫 Poll discarded.",
+  "poll.result_posted": "✅ @{channel}",
+  "poll.result_failed": "❌ @{channel}: <code>{error}</code>"
 }

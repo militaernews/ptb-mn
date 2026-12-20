@@ -54,5 +54,31 @@
   "synth.publish_failed": "❌ Veröffentlichung fehlgeschlagen: {error}",
   "synth.published": "✅ Im Kanal veröffentlicht!",
   "synth.discarded": "🚫 Post verworfen.",
-  "synth.cancelled": "🚫 Synthese-Assistent abgebrochen."
+  "synth.cancelled": "🚫 Synthese-Assistent abgebrochen.",
+
+  "command.add_poll": "Übersetzte Umfrage erstellen",
+
+  "poll.start": "📊 Umfrage erstellen.\n\nSende mir zuerst die Frage. Mit /cancel brichst du ab.",
+  "poll.question_invalid": "Die Frage darf nicht leer sein und höchstens {limit} Zeichen lang. Bitte sende sie erneut.",
+  "poll.ask_options": "Sende mir jetzt die Antwortmöglichkeiten – eine pro Zeile (2 bis {max}, je höchstens {limit} Zeichen).",
+  "poll.options_invalid": "Das passt nicht: {reason}.\n\nBitte sende 2 bis {max} Optionen, eine pro Zeile (je max. {limit} Zeichen).",
+  "poll.reason_min": "mindestens 2 Optionen nötig",
+  "poll.reason_max": "höchstens {max} Optionen erlaubt",
+  "poll.reason_long": "jede Option darf höchstens {limit} Zeichen haben",
+  "poll.translating": "⏳ Übersetze die Umfrage…",
+  "poll.settings": "⚙️ <b>Einstellungen</b>\n\n❓ {question}\n\n{options}",
+  "poll.correct_set": "\n\n✅ Richtige Antwort: {option}",
+  "poll.correct_missing": "⚠️ Bitte wähle noch die richtige Antwort.",
+  "poll.on": "an",
+  "poll.off": "aus",
+  "poll.button_multiple": "🔁 Mehrfachantworten: {state}",
+  "poll.button_quiz": "🧠 Quiz: {state}",
+  "poll.button_publish_all": "📤 Alle Kanäle",
+  "poll.button_publish_de": "🇩🇪 Nur DE",
+  "poll.button_restart": "✏️ Von vorn",
+  "poll.button_cancel": "❌ Abbrechen",
+  "poll.translation_failed": "Übersetzung fehlgeschlagen – wird nicht gepostet",
+  "poll.cancelled": "🚫 Umfrage verworfen.",
+  "poll.result_posted": "✅ @{channel}",
+  "poll.result_failed": "❌ @{channel}: <code>{error}</code>"
 }

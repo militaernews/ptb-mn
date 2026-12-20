@@ -11,7 +11,7 @@ from data.lang import LANGUAGES
 from settings.config import ADMINS, LOG_GROUP, RES_PATH
 from util.strings import STRINGS
 
-ADMIN_COMMANDS = ("add_advertisement", "synthesize")
+ADMIN_COMMANDS = ("add_advertisement", "add_poll", "synthesize")
 
 
 async def repair_json(update: Update, context: CallbackContext):

@@ -19,6 +19,7 @@ from data.db import init_db
 from private.advertisement import register_advertisement
 from private.manage import register_manage
 from private.moderation import register_moderation
+from private.poll import register_poll
 from private.promo import register_promo
 from private.setup import set_cmd
 from private.start import register_start
@@ -101,9 +102,10 @@ def main():
     # Register core posting pipeline handlers
     register_news(application)
 
-    # Admin tools: /status, /retry and /delete in private chats
+    # Admin tools: /status, /retry, /delete and /add_poll in private chats
     register_status(application)
     register_manage(application)
+    register_poll(application)
 
     # Moderation (@admin warn/ban actions) in the linked discussion groups
     register_moderation(application)
