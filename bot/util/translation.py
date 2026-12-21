@@ -37,6 +37,7 @@ from typing import Callable, Final, List, Optional, Tuple
 
 import argostranslate.translate
 import httpx
+import torch
 from data.lang import GERMAN, LANGUAGES
 from deepl import Translator
 from pysbd import Segmenter
@@ -44,6 +45,21 @@ from settings.config import OLLAMA_HOST, OLLAMA_MODEL, OPENROUTER_API_KEY, RES_P
 from social.twitter import TWEET_LENGTH
 from util.helper import sanitize_text
 from util.patterns import HASHTAG, AMP_PATTERN, QUOT_PATTERN
+
+# stanza (used by Argos for sentence splitting) loads its checkpoints with
+# weights_only=True, which PyTorch >= 2.6 rejects for the legacy non-zipfile
+# checkpoints shipped inside the Argos packages - so the offline fallback could
+# never load its models. They are local, trusted files, so restore the old
+# default for this process.
+_torch_load = torch.load
+
+
+def _torch_load_weights_unrestricted(*args, **kwargs):
+    kwargs["weights_only"] = False
+    return _torch_load(*args, **kwargs)
+
+
+torch.load = _torch_load_weights_unrestricted
 
 deepl_translator = Translator(os.environ['DEEPL'])
 
