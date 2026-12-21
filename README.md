@@ -21,6 +21,7 @@ The bot covers the core posting pipeline:
 * **Memes:** posts memes to the meme channel.
 * **Moderation:** `@admin` warn/unwarn/ban actions in the discussion groups linked to the channels.
 * **Private chat:** admin tools such as `/synthesize`, `/status`, `/retry` and `/delete`, in English or German depending on the user's Telegram language.
+* **War-rhetoric lexicon:** `/lexikon <Begriff>` explains pro-Russian and pro-Ukrainian terms from the German translation dictionary in `bot/res/dictionary/de.md` (the long-form source lives in the `mn-sv` research folder). The same lexicon feeds additional squares in the MilitärNews-Bingo of `ptb-mnchat`.
 
 ## Running it
 

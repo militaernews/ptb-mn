@@ -17,6 +17,7 @@ from channel.text import edit_channel_text, post_channel_text
 from data.lang import GERMAN
 from data.db import init_db
 from private.advertisement import register_advertisement
+from private.lexicon import register_lexicon
 from private.manage import register_manage
 from private.moderation import register_moderation
 from private.poll import register_poll
@@ -123,6 +124,9 @@ def main():
     # "/start promo_xx" deep-link regex above still takes precedence) and the
     # my_chat_member handler that reports missing channel permissions.
     register_start(application)
+
+    # /lexikon explains pro-Russian and pro-Ukrainian war-rhetoric terms
+    register_lexicon(application)
 
     register_video_downloader(application)
 
