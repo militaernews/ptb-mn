@@ -8,8 +8,8 @@ and the relevant en->target package are installed - so both hops must be
 present for a language to work.
 
 Deliberately has no imports from the rest of the bot package so it can run
-standalone (e.g. baked into the Docker image at build time, before the
-bot's own settings/config are relevant).
+standalone (e.g. at startup, filling the Argos model volume before the bot's
+own settings/config are relevant).
 """
 
 import logging

@@ -15,12 +15,17 @@ RUN git clone --single-branch --branch 1.3.1 \
 
 COPY /bot ./bot
 
+# CPU-only PyTorch first: argostranslate pulls in torch, and the default PyPI
+# wheel drags along ~4 GB of CUDA libraries this GPU-less host can never use.
+# Same version as the CUDA build it replaces, just without the CUDA payload.
+RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+
 # Install everything in one layer so all plugins land in the same site-packages
 RUN pip install --no-cache-dir -r ./bot/requirements.txt
 
-# Pre-download the Argos Translate language packages so the offline
-# translation fallback has no network dependency at runtime
-RUN cd bot && python util/argos_setup.py
+# The Argos Translate language packages are NOT baked in: they live in a
+# volume mounted at /root/.local/share/argos-translate and are (re)installed
+# at startup if missing (see util/argos_setup.py).
 
 # Verify plugin registration looks correct at build time
 RUN python -c "import yt_dlp_plugins; print('plugins OK')" || true

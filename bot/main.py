@@ -136,8 +136,8 @@ def main():
     # Error handler - logs to both console and the log group topic
     application.add_error_handler(REPORTER.handler())
 
-    # Ensure the offline Argos Translate fallback models are installed
-    # (no-op if already baked into the Docker image)
+    # Ensure the offline Argos Translate fallback models are installed in the
+    # mounted model volume (no-op if they are already there)
     try:
         install_argos_models()
     except Exception as e:
