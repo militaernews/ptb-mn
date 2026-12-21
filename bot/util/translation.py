@@ -395,7 +395,11 @@ async def translate_ollama(text: str, target_lang: str) -> str:
     """Fallback translation via a local Ollama model."""
     language_name = OLLAMA_LANG_NAMES.get(target_lang, target_lang)
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    # Short timeout on purpose: on a memory-tight host a cold model load can take
+    # minutes (or get OOM-killed), and every language of a post would pay that
+    # wait before falling through to OpenRouter. Ollama is best-effort - a warm
+    # model answers well within this budget.
+    async with httpx.AsyncClient(timeout=45.0) as client:
         response = await client.post(
             f"{OLLAMA_HOST}/api/generate",
             json={"model": OLLAMA_MODEL, "prompt": _translation_prompt(text, language_name), "stream": False},
