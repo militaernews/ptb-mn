@@ -136,6 +136,7 @@ Beim Senden mehrerer Medien gleichzeitig:
 - _Empfohlenes Limit: ~900 Zeichen_
 - Grund: Footer wird automatisch hinzugefügt
 - Footer kann bei mehreren Flaggen-Emojis sehr lang werden
+- Passt beides nicht mehr in die Caption, lässt der Bot zuerst die Hashtags weg - der Footer bleibt immer erhalten
 
 
 

@@ -66,10 +66,12 @@ def register_news(application: Application):
     # Handle regular text posts
     application.add_handler(MessageHandler(news_post & filters.TEXT, post_channel_text))
 
-    # Handle edited posts - sync changes across language channels
+    # Handle edited posts - sync changes across language channels. Posts carrying
+    # hashtags are edits like any other (news posts almost always end in hashtags);
+    # only the special bot-authored formats are excluded.
     news_edited = filters.UpdateType.EDITED_CHANNEL_POST & filters.Chat(
         chat_id=GERMAN.channel_id) & ~filters.CaptionRegex(
-        re.compile(r"🔰 MN-Hauptquartier|#\S+|MN-Team", re.IGNORECASE))
+        re.compile(r"🔰 MN-Hauptquartier|MN-Team", re.IGNORECASE))
 
     application.add_handler(MessageHandler(news_edited & media, edit_channel))
     application.add_handler(MessageHandler(news_edited & filters.TEXT, edit_channel_text))

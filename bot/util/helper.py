@@ -6,20 +6,46 @@ from typing import Final, List, Optional
 
 from data.db import PHOTO, VIDEO, ANIMATION
 from data.lang import GERMAN, Language
-from settings.config import LOG_GROUP, THREAD_ID, ADMINS, MSG_REMOVAL_PERIOD, RES_PATH
+from settings.config import LOG_GROUP, THREAD_ID, ADMINS, MSG_REMOVAL_PERIOD, RES_PATH, DIVIDER
 from telegram import Update, File
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext
 from telegram.helpers import mention_html
+from ptbkit import visible_length
 
 CHAT_ID: Final[str] = "chat_id"
 MSG_ID: Final[str] = "msg_id"
 MAX_LOG_MESSAGE_LENGTH: Final[int] = 3900
 
+# A run of hashtags at the very end of a post ("\n\n#Irak #Iran #USA") - the block
+# that is left out first when the footer no longer fits.
+TRAILING_HASHTAGS: Final[re.Pattern] = re.compile(r"(?:\s*#[^\s#]+)+\s*$")
+
 
 def sanitize_text(text: str = None) -> str:
     # The footer is plain text, not a pattern - escape its punctuation.
     return "" if text is None else re.sub(re.escape(GERMAN.footer), "", text)
+
+
+def with_footer(text: str, footer: str, limit: int) -> Optional[str]:
+    """Append the footer to a caption/text if it fits, dropping trailing hashtags first.
+
+    The footer (subscribe hint) has priority over the hashtags: when text and footer
+    together exceed Telegram's limit, the trailing hashtag block is left out so the
+    full footer still fits. Returns None when even the text without its hashtags
+    leaves no room for the footer - callers keep the post as it is then.
+    """
+    candidate = f"{text}{DIVIDER}{footer}"
+    if visible_length(candidate) <= limit:
+        return candidate
+
+    without_tags = TRAILING_HASHTAGS.sub("", text)
+    if without_tags != text:
+        candidate = f"{without_tags}{DIVIDER}{footer}"
+        if visible_length(candidate) <= limit:
+            return candidate
+
+    return None
 
 
 def sanitize_hashtag(lang_key: str, text: str) -> str:

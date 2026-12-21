@@ -349,8 +349,47 @@ async def test_media_edit_uses_the_post_id_mapping(application):
     # One lookup per language, each edit goes to that language's message - never
     # to a neighbour shifted by an earlier failed post.
     assert mapping.await_count == len(LANGUAGES)
-    assert {call["message_id"] for call in bot.calls_to("editMessageCaption")} == {9001, 9002}
+    language_edits = [call for call in bot.calls_to("editMessageCaption") if call["chat_id"] != GERMAN.channel_id]
+    assert {call["message_id"] for call in language_edits} == {9001, 9002}
     assert log.await_count == 0
+    # The German post got its footer back - hashtags stay, they fit here.
+    german_edits = [call for call in bot.calls_to("editMessageCaption") if call["chat_id"] == GERMAN.channel_id]
+    assert len(german_edits) == 1
+    assert GERMAN.footer in german_edits[0]["caption"]
+    assert "#tag" in german_edits[0]["caption"]
+
+
+@pytest.mark.asyncio
+async def test_media_edit_drops_hashtags_before_the_footer(application):
+    app, bot = application
+    edited = photo_post("x" * 970 + "\n\n#Irak #Iran #USA", message_id=602)
+
+    with (
+        patch.object(common, "get_msg_id", AsyncMock(return_value=None)),
+        patch.object(common, "get_file_id", AsyncMock(return_value=None)),
+        patch.object(common, "update_post", AsyncMock()),
+    ):
+        update = Update.de_json({"update_id": 9, "edited_channel_post": edited}, app.bot)
+        context = SimpleNamespace(bot=bot, job=SimpleNamespace(data=update))
+        await common._apply_channel_edit(context)
+
+    german_edits = [call for call in bot.calls_to("editMessageCaption") if call["chat_id"] == GERMAN.channel_id]
+    assert len(german_edits) == 1
+    assert GERMAN.footer in german_edits[0]["caption"]
+    assert "#Irak" not in german_edits[0]["caption"]
+    assert visible_length(german_edits[0]["caption"]) <= MessageLimit.CAPTION_LENGTH
+
+
+@pytest.mark.asyncio
+async def test_edit_of_post_with_hashtags_is_processed(application):
+    app, bot = application
+
+    await dispatch_update(app, {"edited_channel_post": photo_post("Neue Bildunterschrift #tag", message_id=600)})
+    assert app.job_queue.get_jobs_by_name("edit-600"), "edits of posts with hashtags must reach the edit handler"
+
+    # The special bot-authored formats stay excluded.
+    await dispatch_update(app, {"edited_channel_post": photo_post("Danke MN-Team", message_id=601)})
+    assert not app.job_queue.get_jobs_by_name("edit-601")
 
 
 @pytest.mark.asyncio
@@ -367,9 +406,14 @@ async def test_text_edit_is_truncated_to_the_limit():
     ):
         await text_channel._apply_channel_edit_text(context)
 
-    edits = bot.calls_to("editMessageText")
+    edits = [call for call in bot.calls_to("editMessageText") if call["chat_id"] != GERMAN.channel_id]
     assert len(edits) == len(LANGUAGES)
     assert all(visible_length(edit["text"]) <= MessageLimit.MAX_TEXT_LENGTH for edit in edits)
+
+    # The German text post got its footer back too.
+    german_edits = [call for call in bot.calls_to("editMessageText") if call["chat_id"] == GERMAN.channel_id]
+    assert len(german_edits) == 1
+    assert GERMAN.footer in german_edits[0]["text"]
 
     warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
     assert len(warnings) == 1

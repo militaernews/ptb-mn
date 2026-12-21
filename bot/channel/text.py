@@ -14,7 +14,7 @@ from data.db import query_replies, insert_single2, update_text, get_msg_id
 from data.lang import LANGUAGES, GERMAN
 from settings.config import DIVIDER
 from social.twitter import tweet_text
-from util.helper import sanitize_text, log_error, log_warning
+from util.helper import sanitize_text, log_error, log_warning, with_footer
 from util.patterns import WHITESPACE, HASHTAG, FLAG_EMOJI
 from ptbkit import split_html, truncate_html, visible_length
 from util.translation import translate_message, flag_to_hashtag, segment_text
@@ -52,16 +52,15 @@ async def post_channel_text(update: Update, context: CallbackContext):
     try:
         candidate = text_ger
         if FLAG_EMOJI.search(text):
-            candidate += DIVIDER + GERMAN.footer
-        if visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
-            # Never truncate the German post itself - drop the footer instead,
-            # and leave the post alone if even the text alone is too long.
-            candidate = text_ger
-        if visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
+            # The footer has priority over the hashtags: when both don't fit,
+            # the trailing hashtags are left out instead of the footer.
+            candidate = with_footer(text_ger, GERMAN.footer, MessageLimit.MAX_TEXT_LENGTH)
+        if candidate is None or visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
+            # Never truncate the German post itself - leave it alone instead.
             await log_warning(
                 context,
                 f"ptb-mn: German text post {update.channel_post.message_id} is too long "
-                f"({visible_length(candidate)}/{MessageLimit.MAX_TEXT_LENGTH}) - not edited")
+                f"({visible_length(text_ger)}/{MessageLimit.MAX_TEXT_LENGTH}) - not edited")
         else:
             await update.channel_post.edit_text(candidate)
     except TelegramError as e:
@@ -131,15 +130,11 @@ async def edit_channel_text(update: Update, context: CallbackContext):
 
 async def _apply_channel_edit_text(context: CallbackContext):
     update: Update = context.job.data
-    text = replace_name(re.sub(
-        WHITESPACE,
-        "",
-        re.sub(
-            HASHTAG,
-            "",
-            update.edited_channel_post.text_html_urled.replace(GERMAN.footer, ""),
-        ),
-    ))
+    edited_caption = re.sub(WHITESPACE, "", update.edited_channel_post.text_html_urled.replace(GERMAN.footer, ""))
+    # The translation input keeps dropping every hashtag (they are re-derived from
+    # the flags per language); the German post gets the editor's text back as-is.
+    text = replace_name(re.sub(HASHTAG, "", edited_caption))
+    edited_caption = replace_name(edited_caption)
 
     text_ger = flag_to_hashtag(text)
     if FLAG_EMOJI.search(text):
@@ -155,6 +150,23 @@ async def _apply_channel_edit_text(context: CallbackContext):
     await update_text(update.edited_channel_post.id, text_ger)
 
     logging.info(f"original caption::: {text}", )
+
+    try:
+        # Put the footer back on the German post - the editors remove it before
+        # saving an edit (see the editors' manual), and the footer has priority
+        # over the hashtags when the text is tight.
+        caption_with_footer = with_footer(flag_to_hashtag(edited_caption), GERMAN.footer,
+                                          MessageLimit.MAX_TEXT_LENGTH)
+        if caption_with_footer is not None:
+            await update.edited_channel_post.edit_text(caption_with_footer)
+        else:
+            await log_warning(
+                context,
+                f"ptb-mn: German text post {update.edited_channel_post.id} is too long for the footer "
+                f"({visible_length(edited_caption)}/{MessageLimit.MAX_TEXT_LENGTH}) - not edited")
+    except TelegramError as e:
+        if not e.message.startswith("Message is not modified"):
+            await log_error("edit text", context, GERMAN, e, update)
 
     truncated: List[str] = []
     for lang in LANGUAGES:

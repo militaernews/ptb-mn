@@ -88,7 +88,7 @@ Der Bot erkennt die Änderung, weil der Footer fehlt, und startet den Aktualisie
 
 ### ✅ Empfohlenes Vorgehen
 
--   **Zeichenlimit einhalten**: Planen Sie konservativ mit **~900 Zeichen** für Ihre Caption, um Platz für den Footer zu lassen.
+-   **Zeichenlimit einhalten**: Planen Sie konservativ mit **~900 Zeichen** für Ihre Caption, um Platz für den Footer zu lassen. Passt der Footer trotzdem nicht mehr in die Caption, lässt der Bot zuerst die Hashtags weg – der Footer hat Vorrang und bleibt immer erhalten.
 -   **Flaggen statt Hashtags**: Verlassen Sie sich auf die automatische Hashtag-Generierung durch Flaggen-Emojis. Fügen Sie keine manuellen Hashtags hinzu.
 -   **Geduld bei Alben**: Mediengruppen benötigen eine längere Verarbeitungszeit. Warten Sie, bis der Prozess vollständig abgeschlossen ist.
 -   **Erst posten, dann formatieren**: Um Formatierungsprobleme bei der Übersetzung zu minimieren, senden Sie den Post zunächst unformatiert und bearbeiten Sie ihn anschließend im deutschen Kanal, um Fettungen, Links etc. hinzuzufügen.

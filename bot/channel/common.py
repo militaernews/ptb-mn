@@ -18,7 +18,7 @@ from telegram.constants import MessageLimit
 from telegram.error import TelegramError
 from telegram.ext import CallbackContext, ContextTypes
 from util.dictionary import replace_name
-from util.helper import log_error, log_warning, get_tg_file_id, send_text_parts
+from util.helper import log_error, log_warning, get_tg_file_id, send_text_parts, with_footer
 from util.patterns import HASHTAG, WHITESPACE, PATTERN_HTMLTAG
 from ptbkit import split_html, truncate_html, visible_length
 from util.translation import flag_to_hashtag, translate_message, segment_text
@@ -67,17 +67,14 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
         formatted_text = original_caption
 
     try:
-        caption_with_footer = formatted_text + DIVIDER + GERMAN.footer
-        if visible_length(caption_with_footer) > MessageLimit.CAPTION_LENGTH:
-            # The post already uses (nearly) the whole caption - adding the footer
-            # would exceed the limit and the edit would be rejected.
-            caption_with_footer = formatted_text
-        length = visible_length(caption_with_footer)
-        if length > MessageLimit.CAPTION_LENGTH:
+        # The footer has priority over the hashtags: when both don't fit, the
+        # trailing hashtags are left out instead of the footer.
+        caption_with_footer = with_footer(formatted_text, GERMAN.footer, MessageLimit.CAPTION_LENGTH)
+        if caption_with_footer is None:
             await log_warning(
                 context,
                 f"ptb-mn: caption of German post {update.channel_post.message_id} is too long "
-                f"({length}/{MessageLimit.CAPTION_LENGTH}) - not edited")
+                f"for the footer ({visible_length(formatted_text)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
         else:
             await update.channel_post.edit_caption(caption_with_footer)
     except TelegramError as e:
@@ -163,16 +160,16 @@ async def post_channel_english(update: Update, context: CallbackContext):
             formatted_caption = update.channel_post.caption_html_urled
 
         try:
-            caption_with_footer = formatted_caption + DIVIDER + GERMAN.footer
-            if visible_length(caption_with_footer) <= MessageLimit.CAPTION_LENGTH:
+            # The footer has priority over the hashtags: when both don't fit,
+            # the trailing hashtags are left out instead of the footer.
+            caption_with_footer = with_footer(formatted_caption, GERMAN.footer, MessageLimit.CAPTION_LENGTH)
+            if caption_with_footer is not None:
                 await update.channel_post.edit_caption(caption_with_footer)
-            elif visible_length(formatted_caption) <= MessageLimit.CAPTION_LENGTH:
-                await update.channel_post.edit_caption(formatted_caption)
             else:
                 await log_warning(
                     context,
                     f"ptb-mn: album caption of German post {update.channel_post.message_id} is too long "
-                    f"({visible_length(formatted_caption)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
+                    f"for the footer ({visible_length(formatted_caption)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
         except Exception as e:
             await log_error("edit Caption", context, GERMAN, e, update, )
 
@@ -292,15 +289,14 @@ async def _apply_channel_edit(context: CallbackContext):
     edited = update.edited_channel_post
 
     if edited.caption is not None:
-        original_caption = WHITESPACE.sub(
-            "",
-            HASHTAG.sub(
-                "",
-                edited.caption_html_urled.replace(GERMAN.footer, ""),
-            ),
-        )
+        # Raw caption without the bot footer, for the German post itself - the
+        # editor's own hashtags must survive the round trip.
+        edited_caption = WHITESPACE.sub("", edited.caption_html_urled.replace(GERMAN.footer, ""))
+        # The translation input keeps dropping every hashtag (they are re-derived
+        # from the flags per language).
+        original_caption = WHITESPACE.sub("", HASHTAG.sub("", edited_caption))
     else:
-        original_caption = None
+        edited_caption = original_caption = None
 
     # If this post is still being distributed to the other language channels (single post:
     # keyed by its own id; media group: keyed by media_group_id), push the edit into the
@@ -392,18 +388,19 @@ async def _apply_channel_edit(context: CallbackContext):
 
     try:
         # not sure if this will cause eternal triggering, hopefully not
-        text = None if original_caption is None else flag_to_hashtag(original_caption)
+        text = None if edited_caption is None else flag_to_hashtag(edited_caption)
 
-        if edited.caption is not None and "#" not in edited.caption:
-            caption_with_footer = text + DIVIDER + GERMAN.footer
-            if visible_length(caption_with_footer) <= MessageLimit.CAPTION_LENGTH:
+        if text is not None:
+            # Put the footer back on the German post - the editors remove it
+            # before saving an edit (see the editors' manual), and the footer
+            # has priority over the hashtags when the caption is tight.
+            caption_with_footer = with_footer(text, GERMAN.footer, MessageLimit.CAPTION_LENGTH)
+            if caption_with_footer is not None:
                 await edited.edit_caption(caption_with_footer)
-            elif visible_length(text) <= MessageLimit.CAPTION_LENGTH:
-                await edited.edit_caption(text)
             else:
                 await log_warning(
                     context,
-                    f"ptb-mn: German post {edited.id} is too long for a caption "
+                    f"ptb-mn: German post {edited.id} is too long for the footer "
                     f"({visible_length(text)}/{MessageLimit.CAPTION_LENGTH}) - not edited")
 
         await update_post(edited)
