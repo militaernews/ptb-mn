@@ -17,6 +17,11 @@ Fix: replace every HTML tag (including `<a …>` / `</a>`) and every flag
 emoji with a *numbered* placeholder `║N║` before translation and restore
 them by index afterwards.  This makes restoration order-independent and
 ensures that hyperlinks survive translation intact.
+
+Anchor tags are protected for every target language (see _extract_anchor_tokens),
+and every result is validated as well-formed Telegram HTML before it is returned
+(see _html_is_valid): a provider that reorders or drops tags can no longer push
+broken markup into a channel post.
 """
 
 import asyncio
@@ -26,6 +31,7 @@ import re
 import time
 from collections import OrderedDict
 from difflib import SequenceMatcher
+from html.parser import HTMLParser
 from json import loads, load
 from typing import Callable, Final, List, Optional, Tuple
 
@@ -75,6 +81,10 @@ _PROTECT_PATTERN = re.compile(
 # Numbered placeholder template – must not appear in normal text
 _PLACEHOLDER_TMPL = "║{n}║"
 _PLACEHOLDER_RE = re.compile(r'║(\d+)║')
+# Providers sometimes mangle a placeholder instead of dropping it entirely
+# ("║0" without the closing marker, "[[0]" ...). Valid placeholders are all
+# restored before validation, so any of these markers left afterwards is debris.
+_PLACEHOLDER_DEBRIS_RE = re.compile(r'║\d*|\d*║|\[\[\d*\]?\]?|\d*\]\]')
 
 
 def _extract_tokens(text: str) -> Tuple[str, List[str]]:
@@ -124,6 +134,29 @@ def _extract_flag_tokens(text: str) -> Tuple[str, List[str]]:
         return _PLACEHOLDER_TMPL.format(n=idx)
 
     processed = FLAG_PATTERN.sub(_replace, text)
+    return processed, tokens
+
+
+_ANCHOR_TAG_PATTERN = re.compile(r'</a>|<a(?:\s[^>]*)?>', re.IGNORECASE)
+
+
+def _extract_anchor_tokens(text: str) -> Tuple[str, List[str]]:
+    """Placeholder-protect <a …> / </a> tags so hyperlinks survive translation.
+
+    Only anchor tags are protected, not the full run of formatting tags: a post
+    has few links, so this asks far less of the translators than protecting
+    every tag (which made them echo the input back, see _strip_formatting),
+    while links are exactly the formatting that cannot be recovered from the
+    translated text afterwards.
+    """
+    tokens: List[str] = []
+
+    def _replace(m: re.Match) -> str:
+        idx = len(tokens)
+        tokens.append(m.group(0))
+        return _PLACEHOLDER_TMPL.format(n=idx)
+
+    processed = _ANCHOR_TAG_PATTERN.sub(_replace, text)
     return processed, tokens
 
 
@@ -282,6 +315,54 @@ def _to_llm_placeholder_format(text: str) -> str:
 
 def _from_llm_placeholder_format(text: str) -> str:
     return _LLM_PLACEHOLDER_RE.sub(lambda m: f"║{m.group(1)}║", text)
+
+
+# Telegram's supported HTML tags (core.telegram.org/bots/api#html-style).
+_TELEGRAM_TAGS: Final[frozenset] = frozenset({
+    "b", "strong", "i", "em", "u", "ins", "s", "strike", "del",
+    "a", "code", "pre", "blockquote", "tg-spoiler", "tg-emoji", "span",
+})
+
+
+class _TelegramHTMLValidator(HTMLParser):
+    """Collects the reasons a fragment would fail Telegram's HTML parser."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.stack: List[str] = []
+        self.errors: List[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in _TELEGRAM_TAGS:
+            self.errors.append(f"unsupported tag <{tag}>")
+            return
+        if tag == "a" and not dict(attrs).get("href"):
+            self.errors.append("<a> without href")
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            self.errors.append(f"unexpected </{tag}>")
+        else:
+            self.stack.pop()
+
+
+def _html_is_valid(text: str) -> bool:
+    """Whether *text* is well-formed Telegram HTML.
+
+    Guards the final translation: a provider can reorder or drop tags even when
+    every placeholder survived, and Telegram rejects a post with broken markup
+    ("can't parse entities"). Leftover placeholder markers are invalid too.
+    """
+    if _PLACEHOLDER_DEBRIS_RE.search(text):
+        return False
+    validator = _TelegramHTMLValidator()
+    try:
+        validator.feed(text)
+        validator.close()
+    except Exception:
+        return False
+    return not validator.errors and not validator.stack
 
 
 def _translation_prompt(text: str, language_name: str) -> str:
@@ -629,8 +710,18 @@ async def translate(target_lang: str, text: str, target_lang_deepl: str = None) 
         )
 
     if translated_text is None:
-        flag_protected, tokens = _extract_flag_tokens(sub_text)
+        # Protect anchor tags as well, so hyperlinks survive the translation.
+        anchor_protected, anchor_tokens = _extract_anchor_tokens(sub_text)
+        flag_protected, flag_tokens = _extract_flag_tokens(anchor_protected)
+        tokens = anchor_tokens + flag_tokens
         translated_text = await _translate_by_lines(flag_protected, target_lang)
+
+        if translated_text is None and anchor_tokens:
+            # Providers that choke on the placeholders get a second chance with
+            # the anchors stripped - a post without its link beats no post.
+            logging.warning(f"No provider kept the anchor placeholders for {target_lang}, retrying without links")
+            flag_protected, tokens = _extract_flag_tokens(sub_text)
+            translated_text = await _translate_by_lines(flag_protected, target_lang)
 
     if not translated_text:
         # Let the failure propagate so the caller logs it to the bot log group
@@ -642,6 +733,14 @@ async def translate(target_lang: str, text: str, target_lang_deepl: str = None) 
 
     translated_text = AMP_PATTERN.sub(r"&", translated_text)
     translated_text = QUOT_PATTERN.sub(r'"', translated_text)
+
+    if not _html_is_valid(translated_text):
+        # Never publish broken markup: a provider may have reordered tags even
+        # when every placeholder was present, or left placeholder markers
+        # behind. Telegram would reject the post ("can't parse entities"), so
+        # send it as plain text instead.
+        logging.warning(f"Translation for {target_lang} is not valid Telegram HTML - sending plain text")
+        translated_text = _strip_formatting(_PLACEHOLDER_DEBRIS_RE.sub("", translated_text))
 
     logging.info(f"translated text ----------------- {text, tokens, sub_text, translated_text}")
     _cache_store(cache_key, translated_text)
