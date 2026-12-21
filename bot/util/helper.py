@@ -20,6 +20,15 @@ MAX_LOG_MESSAGE_LENGTH: Final[int] = 3900
 # A run of hashtags at the very end of a post ("\n\n#Irak #Iran #USA") - the block
 # that is left out first when the footer no longer fits.
 TRAILING_HASHTAGS: Final[re.Pattern] = re.compile(r"(?:\s*#[^\s#]+)+\s*$")
+# A single line made up only of hashtags - the footer sits right under it.
+HASHTAG_LINE: Final[re.Pattern] = re.compile(r"(?:#[^\s#]+\s*)+$")
+
+
+def _with_footer_block(text: str, footer: str) -> str:
+    """Append the footer as its own block: right under a hashtag line, but set
+    apart from running text by a blank line."""
+    separator = DIVIDER if HASHTAG_LINE.match(text.rsplit("\n", 1)[-1].strip()) else DIVIDER + DIVIDER
+    return f"{text}{separator}{footer}"
 
 
 def sanitize_text(text: str = None) -> str:
@@ -35,13 +44,13 @@ def with_footer(text: str, footer: str, limit: int) -> Optional[str]:
     full footer still fits. Returns None when even the text without its hashtags
     leaves no room for the footer - callers keep the post as it is then.
     """
-    candidate = f"{text}{DIVIDER}{footer}"
+    candidate = _with_footer_block(text, footer)
     if visible_length(candidate) <= limit:
         return candidate
 
     without_tags = TRAILING_HASHTAGS.sub("", text)
     if without_tags != text:
-        candidate = f"{without_tags}{DIVIDER}{footer}"
+        candidate = _with_footer_block(without_tags, footer)
         if visible_length(candidate) <= limit:
             return candidate
 

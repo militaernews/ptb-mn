@@ -34,7 +34,13 @@ async def test_delete_accepts_a_plain_message_id():
 def test_with_footer_keeps_everything_when_it_fits():
     from bot.util.helper import with_footer
 
-    assert with_footer("Kurze Meldung", "Abonnieren", 100) == "Kurze Meldung\nAbonnieren"
+    assert with_footer("Kurze Meldung", "Abonnieren", 100) == "Kurze Meldung\n\nAbonnieren"
+
+
+def test_with_footer_sits_right_under_a_hashtag_line():
+    from bot.util.helper import with_footer
+
+    assert with_footer("Meldung\n#Irak #Iran", "Abonnieren", 100) == "Meldung\n#Irak #Iran\nAbonnieren"
 
 
 def test_with_footer_drops_trailing_hashtags_to_keep_the_footer():
@@ -43,7 +49,7 @@ def test_with_footer_drops_trailing_hashtags_to_keep_the_footer():
     text = "x" * 970 + "\n\n#Irak #Iran #USA"
     footer = "y" * 48
     # text + footer is over the limit, but without the hashtags it fits.
-    assert with_footer(text, footer, 1024) == "x" * 970 + "\n" + footer
+    assert with_footer(text, footer, 1024) == "x" * 970 + "\n\n" + footer
 
 
 def test_with_footer_gives_up_when_even_the_plain_text_is_too_long():
