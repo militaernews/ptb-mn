@@ -13,12 +13,13 @@ RUN git clone --single-branch --branch 1.3.1 \
     https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
     && cd /opt/bgutil/server && npm ci && npx tsc
 
-COPY /bot ./bot
-
 # CPU-only PyTorch first: argostranslate pulls in torch, and the default PyPI
 # wheel drags along ~4 GB of CUDA libraries this GPU-less host can never use.
 # Same version as the CUDA build it replaces, just without the CUDA payload.
+# Before COPY so bot changes don't rebuild this layer.
 RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+
+COPY /bot ./bot
 
 # Install everything in one layer so all plugins land in the same site-packages
 RUN pip install --no-cache-dir -r ./bot/requirements.txt
