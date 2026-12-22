@@ -106,22 +106,24 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
             try:
                 async with _post_locks[update.channel_post.id]:
                     caption = f"{await translate_message(lang.lang_key, current_caption, lang.lang_key_deepl, lang_username=lang.username)}"
-                    # Media captions are limited to 1024 characters - split the
-                    # overflow into follow-up text messages instead of losing the
-                    # whole post to "Message caption is too long".
-                    parts = split_html(f"{caption}{DIVIDER}{lang.footer}", MessageLimit.CAPTION_LENGTH)
+                    caption_text = f"{caption}{DIVIDER}{lang.footer}"
+                    # Media captions are limited to 1024 characters. Rather than
+                    # post a fragmented translation, leave this language out and
+                    # report it.
+                    if visible_length(caption_text) > MessageLimit.CAPTION_LENGTH:
+                        await log_warning(
+                            context,
+                            f"ptb-mn: caption of post {update.channel_post.message_id} is too long for "
+                            f"{lang.lang_key} ({visible_length(caption_text)}/{MessageLimit.CAPTION_LENGTH}) "
+                            f"- not posted")
+                        continue
 
                     msg_id: MessageId = await update.channel_post.copy(chat_id=lang.channel_id,
-                                                                       caption=parts[0],
+                                                                       caption=caption_text,
                                                                        reply_to_message_id=reply_id)
                     logging.info(f"---------- MSG ID ::::::::: {msg_id}")
                     await insert_single3(msg_id.message_id, reply_id, update.channel_post, lang_key=lang.lang_key,
                                          post_id=de_post_id)
-
-                try:
-                    await send_text_parts(context.bot, lang.channel_id, parts[1:], msg_id.message_id)
-                except Exception as e:
-                    await log_error("send caption overflow", context, lang, e, update)
 
             except  Exception as e:
                 await log_error("send single post", context, lang, e, update)
@@ -227,9 +229,19 @@ async def share_in_other_channels(context: CallbackContext):
                 async with _post_locks[live_key]:
                     caption = f"{await translate_message(lang.lang_key, current_caption, lang.lang_key_deepl, lang_username=lang.username)}"
                     logging.info(f"caption::::::::::: {caption}")
-                    parts = split_html(f"{caption}{DIVIDER}{lang.footer}", MessageLimit.CAPTION_LENGTH)
+                    caption_text = f"{caption}{DIVIDER}{lang.footer}"
+                    # Media captions are limited to 1024 characters. Rather than
+                    # post a fragmented translation, leave this language out and
+                    # report it.
+                    if visible_length(caption_text) > MessageLimit.CAPTION_LENGTH:
+                        await log_warning(
+                            context,
+                            f"ptb-mn: album caption {posts[0].post_id} is too long for "
+                            f"{lang.lang_key} ({visible_length(caption_text)}/{MessageLimit.CAPTION_LENGTH}) "
+                            f"- not posted")
+                        continue
                     with files[0]._unfrozen():
-                        files[0].caption = parts[0]
+                        files[0].caption = caption_text
 
                     reply_id = await query_replies3(posts[0].post_id, lang.lang_key)
                     logging.info(f"------------------------------------------- reply_id: {reply_id}")
@@ -248,11 +260,6 @@ async def share_in_other_channels(context: CallbackContext):
             except Exception as e:
                 await log_error("send media group", context, lang, e)
                 continue
-
-            try:
-                await send_text_parts(context.bot, lang.channel_id, parts[1:], msgs[0].id)
-            except Exception as e:
-                await log_error("send album caption overflow", context, lang, e)
 
             try:
                 await tweet_files(file_ids, context.bot,

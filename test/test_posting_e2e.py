@@ -218,34 +218,30 @@ async def test_flood_wait_is_retried_instead_of_dropping_the_post(media_deps):
 
 
 @pytest.mark.asyncio
-async def test_long_media_post_is_split_instead_of_dropped(application, media_deps):
+async def test_long_media_post_is_not_posted_to_the_other_languages(application, media_deps):
     app, bot = application
     long_caption = " ".join(f"Deutscher Satz {i}." for i in range(150))
 
     await dispatch(app, photo_post(long_caption))
 
-    copies = bot.calls_to("copyMessage")
-    assert len(copies) == len(LANGUAGES)
-    assert all(visible_length(copy["caption"]) <= MessageLimit.CAPTION_LENGTH for copy in copies)
+    # Too long for a caption once translated and footered: no language channel
+    # gets a fragmented post - every language is reported instead.
+    assert bot.calls_to("copyMessage") == []
+    assert media_deps.insert.await_count == 0
+
     # The German caption is already too long for the footer - it must be left alone
     # instead of being replaced by a truncated version, and the bot log gets a warning.
     assert bot.calls_to("editMessageCaption") == []
-    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
-    assert warnings and "too long" in warnings[0]["text"]
 
-    follow_ups = bot.calls_to("sendMessage")
-    assert follow_ups, "the caption overflow should be sent as follow-up messages"
-    assert all(visible_length(call["text"]) <= MessageLimit.CAPTION_LENGTH for call in follow_ups)
-    # Every language gets its whole text across the media caption and the follow-ups.
+    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    skipped = [call for call in warnings if "not posted" in call["text"]]
+    assert len(skipped) == len(LANGUAGES)
     for lang in LANGUAGES:
-        language_parts = [copy["caption"] for copy in copies if copy["chat_id"] == lang.channel_id]
-        language_parts += [call["text"] for call in follow_ups if call["chat_id"] == lang.channel_id]
-        assert lang.footer in language_parts[-1]
-        assert " ".join("".join(language_parts).split()).endswith(" ".join(lang.footer.split()))
+        assert any(f"for {lang.lang_key} " in call["text"] for call in skipped)
 
 
 @pytest.mark.asyncio
-async def test_text_post_parts_share_the_german_post_id(application):
+async def test_too_long_text_post_is_skipped_for_the_languages_and_reported(application):
     app, bot = application
     long_text = " ".join(f"Deutsches Wort {i}." for i in range(700))
 
@@ -259,26 +255,19 @@ async def test_text_post_parts_share_the_german_post_id(application):
     ):
         await dispatch(app, text_post(long_text))
 
-    # The German row is inserted first and gets post_id 77; every language part
-    # must be stored under that same post_id, or edits can never find it again.
+    # Only the German post's own row is stored - nothing went out in other languages.
     assert insert.await_args_list[0].args[0].chat_id == GERMAN.channel_id
-    language_inserts = insert.await_args_list[1:]
-    assert language_inserts
-    assert all(call.kwargs["post_id"] == 77 for call in language_inserts)
+    assert len(insert.await_args_list) == 1
 
-    sends = bot.calls_to("sendMessage")
-    assert sends
-    assert all(visible_length(call["text"]) <= MessageLimit.MAX_TEXT_LENGTH for call in sends)
-    assert len(sends) > len(LANGUAGES)  # the long text was split
+    sends = [call for call in bot.calls_to("sendMessage") if call["chat_id"] != LOG_GROUP]
+    assert sends == []
 
-    # The German post is tweeted on the German account...
-    assert tweet.await_args_list[0].args[1] == "de"
-    # ...and each language account tweets its own translation, not the German text.
-    language_tweets = [call for call in tweet.await_args_list if call.args[1:] and call.args[1] != "de"]
-    assert language_tweets
-    for call in language_tweets:
-        lang_key = call.args[1]
-        assert call.args[0].lstrip().startswith(f"[{lang_key}]")
+    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    skipped = [call for call in warnings if "not posted" in call["text"]]
+    assert len(skipped) == len(LANGUAGES)
+
+    # The German post is still tweeted on the German account, no language else.
+    assert [call.args[1] for call in tweet.await_args_list] == ["de"]
 
 
 @pytest.mark.asyncio
@@ -301,7 +290,7 @@ async def test_failed_translation_is_reported_to_the_log_group(application):
 
 
 @pytest.mark.asyncio
-async def test_media_group_caption_is_split():
+async def test_too_long_media_group_caption_is_skipped_for_the_languages():
     bot = FakeBot()
     posts = [Post(post_id=1, lang="de", msg_id=10, reply_id=None, file_type=PHOTO,
                   file_id="file-1", text=" ".join(f"Satz {i}." for i in range(200)),
@@ -319,13 +308,13 @@ async def test_media_group_caption_is_split():
     ):
         await common.share_in_other_channels(context)
 
-    albums = bot.calls_to("sendMediaGroup")
-    assert len(albums) == len(LANGUAGES)
-    assert insert.await_count == len(LANGUAGES)
+    # Too long for the album caption: no language gets a fragmented album.
+    assert bot.calls_to("sendMediaGroup") == []
+    assert insert.await_count == 0
 
-    follow_ups = bot.calls_to("sendMessage")
-    assert follow_ups
-    assert all(visible_length(call["text"]) <= MessageLimit.CAPTION_LENGTH for call in follow_ups)
+    warnings = [call for call in bot.calls_to("sendMessage") if call["chat_id"] == LOG_GROUP]
+    skipped = [call for call in warnings if "not posted" in call["text"]]
+    assert len(skipped) == len(LANGUAGES)
 
 
 @pytest.mark.asyncio
