@@ -93,6 +93,16 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
         await log_error("tweet DE", context, "Twitter", e, update, )
         pass
 
+    # No room for the footer means no room in any language channel either -
+    # skip the (slow) translation loop and report it instead.
+    if with_footer(formatted_text, GERMAN.footer, MessageLimit.CAPTION_LENGTH) is None:
+        await log_warning(
+            context,
+            f"ptb-mn: caption of German post {update.channel_post.message_id} is too long to post "
+            f"with its footer ({visible_length(formatted_text)}/{MessageLimit.CAPTION_LENGTH}) - not translated")
+        await handle_url(update, context)
+        return
+
     _live_captions[update.channel_post.id] = original_caption
     try:
         for lang in LANGUAGES:
@@ -219,6 +229,15 @@ async def share_in_other_channels(context: CallbackContext):
     logging.info("::::::::::: share in other ::::::::::")
     post_id = await get_post_id2(context.job.data)  # not mediagroupid??
     logging.info(f"------------------------------------------- post_id: {post_id}")
+
+    # No room for the footer means no room in any language channel either -
+    # skip the (slow) translation loop and report it instead.
+    if with_footer(original_caption or "", GERMAN.footer, MessageLimit.CAPTION_LENGTH) is None:
+        await log_warning(
+            context,
+            f"ptb-mn: album caption {post_id} is too long to post with its footer "
+            f"({visible_length(original_caption or '')}/{MessageLimit.CAPTION_LENGTH}) - not translated")
+        return
 
     live_key = context.job.name
     _live_captions[live_key] = original_caption

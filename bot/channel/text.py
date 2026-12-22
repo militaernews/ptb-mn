@@ -49,12 +49,15 @@ async def post_channel_text(update: Update, context: CallbackContext):
 
     # Add the German footer immediately, before the (potentially slow) per-language
     # translation loop below, instead of waiting for every other language to be posted.
+    # The fitted version is reused below: when even the German post has no room left
+    # for its footer, no translation will fit either.
+    german_with_footer = with_footer(text_ger, GERMAN.footer, MessageLimit.MAX_TEXT_LENGTH)
     try:
         candidate = text_ger
         if FLAG_EMOJI.search(text):
             # The footer has priority over the hashtags: when both don't fit,
             # the trailing hashtags are left out instead of the footer.
-            candidate = with_footer(text_ger, GERMAN.footer, MessageLimit.MAX_TEXT_LENGTH)
+            candidate = german_with_footer
         if candidate is None or visible_length(candidate) > MessageLimit.MAX_TEXT_LENGTH:
             # Never truncate the German post itself - leave it alone instead.
             await log_warning(
@@ -72,6 +75,16 @@ async def post_channel_text(update: Update, context: CallbackContext):
         await tweet_text(segment_text(text_ger), GERMAN.lang_key)
     except Exception as e:
         await log_error("tweet text DE", context, "Twitter", e, update, )
+
+    # No room for the footer means no room in any language channel either -
+    # skip the (slow) translation loop and report it instead.
+    if german_with_footer is None:
+        await log_warning(
+            context,
+            f"ptb-mn: German text post {update.channel_post.message_id} is too long to post "
+            f"with its footer ({visible_length(text_ger)}/{MessageLimit.MAX_TEXT_LENGTH}) - not translated")
+        await handle_url(update, context)
+        return
 
     _live_texts[update.channel_post.id] = text
     try:
