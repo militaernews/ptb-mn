@@ -105,10 +105,15 @@ def get_tg_file_id(update: Update):
 
 async def delete(context: CallbackContext):
     data = context.job.data
-    if isinstance(data, dict):
-        await context.bot.delete_message(data[CHAT_ID], data[MSG_ID])
-    else:
-        await context.bot.delete_message(data, data)
+    try:
+        if isinstance(data, dict):
+            await context.bot.delete_message(data[CHAT_ID], data[MSG_ID])
+        elif isinstance(data, (tuple, list)) and len(data) == 2:
+            await context.bot.delete_message(data[0], data[1])
+        else:
+            await context.bot.delete_message(data, data)
+    except TelegramError as e:
+        logging.debug("Could not delete scheduled message: %s", e)
 
 
 def remove_reply(func):
@@ -118,8 +123,9 @@ def remove_reply(func):
 
         if update.message.text and "@admin" in update.message.text.lower():
             await delete_msg(update)
-            
-        if update.message.reply_to_message is None or update.message.reply_to_message.from_user.id in ADMINS:
+
+        replied = update.message.reply_to_message
+        if replied is None or replied.from_user is None or replied.from_user.id in ADMINS:
             return
 
         await func(update, context)
@@ -140,7 +146,12 @@ def admin_reply(func):
     async def wrapper(update: Update, *args, **kwargs):
         await delete_msg(update)
 
-        if update.message.from_user.id not in ADMINS or update.message.reply_to_message.from_user.id in ADMINS:
+        message = update.message
+        if message is None or message.from_user is None:
+            return
+        replied = message.reply_to_message
+        if (message.from_user.id not in ADMINS or replied is None
+                or replied.from_user is None or replied.from_user.id in ADMINS):
             return
         await func(update, *args, **kwargs)
 
@@ -151,7 +162,7 @@ def admin(func):
     async def wrapper(update: Update, *args, **kwargs):
         await delete_msg(update)
 
-        if update.message.from_user.id not in ADMINS:
+        if update.message is None or update.message.from_user is None or update.message.from_user.id not in ADMINS:
             return
         await func(update, *args, **kwargs)
 
@@ -193,7 +204,8 @@ async def reply_photo(update: Update, context: CallbackContext, file_name: str):
             else:
                 msg = await context.bot.send_photo(update.message.chat_id, f)
 
-            context.job_queue.run_once(delete, MSG_REMOVAL_PERIOD, msg.chat_id, str(msg.message_id))
+            context.job_queue.run_once(delete, MSG_REMOVAL_PERIOD,
+                                       {CHAT_ID: msg.chat_id, MSG_ID: msg.message_id})
 
     except Exception as e:
         await context.bot.send_message(
