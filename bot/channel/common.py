@@ -88,7 +88,7 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         tweet_caption = segment_text(flag_to_hashtag(PATTERN_HTMLTAG.sub("", original_caption)))
         await tweet_files(file_ids, context.bot, tweet_caption, GERMAN.lang_key)
-        logging.info(f"-")
+        logging.debug(f"-")
     except Exception as e:
         await log_error("tweet DE", context, "Twitter", e, update, )
         pass
@@ -106,10 +106,10 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
     _live_captions[update.channel_post.id] = original_caption
     try:
         for lang in LANGUAGES:
-            logging.info(lang)
+            logging.debug(lang)
 
             reply_id = await query_replies4(update.channel_post, lang.lang_key)  # query_replies3(post_id, lang.lang_key)
-            logging.info(f"--- SINGLE --- {post_id, reply_id, lang.lang_key}")
+            logging.debug(f"--- SINGLE --- {post_id, reply_id, lang.lang_key}")
 
             current_caption = _live_captions.get(update.channel_post.id, original_caption)
 
@@ -131,7 +131,7 @@ async def post_channel_single(update: Update, context: ContextTypes.DEFAULT_TYPE
                     msg_id: MessageId = await update.channel_post.copy(chat_id=lang.channel_id,
                                                                        caption=caption_text,
                                                                        reply_to_message_id=reply_id)
-                    logging.info(f"---------- MSG ID ::::::::: {msg_id}")
+                    logging.debug(f"---------- MSG ID ::::::::: {msg_id}")
                     await insert_single3(msg_id.message_id, reply_id, update.channel_post, lang_key=lang.lang_key,
                                          post_id=de_post_id)
 
@@ -161,7 +161,7 @@ async def post_channel_english(update: Update, context: CallbackContext):
         return
 
     for job in context.job_queue.get_jobs_by_name(update.channel_post.media_group_id):
-        logging.info("--- job gone ::::::::")
+        logging.debug("--- job gone ::::::::")
         job.schedule_removal()
 
     if update.channel_post.caption is not None:
@@ -201,7 +201,7 @@ async def post_channel_english(update: Update, context: CallbackContext):
 # TODO: make method more generic
 async def share_in_other_channels(context: CallbackContext):
     posts = sorted(await query_files(context.job.name), key=lambda x: x.msg_id)
-    logging.info(posts)
+    logging.debug(posts)
     files: List[InputMedia] = []
     file_ids = []
 
@@ -209,7 +209,7 @@ async def share_in_other_channels(context: CallbackContext):
 
     post: Post
     for post in posts:
-        logging.info(post)
+        logging.debug(post)
 
         if original_caption is None and post.text is not None:
             if len(findall(GERMAN.footer, post.text)) == 0:
@@ -226,9 +226,9 @@ async def share_in_other_channels(context: CallbackContext):
             files.append(InputMediaAnimation(post.file_id, has_spoiler=post.spoiler))
         file_ids.append(post.file_id)
 
-    logging.info("::::::::::: share in other ::::::::::")
+    logging.debug("::::::::::: share in other ::::::::::")
     post_id = await get_post_id2(context.job.data)  # not mediagroupid??
-    logging.info(f"------------------------------------------- post_id: {post_id}")
+    logging.debug(f"------------------------------------------- post_id: {post_id}")
 
     # No room for the footer means no room in any language channel either -
     # skip the (slow) translation loop and report it instead.
@@ -247,7 +247,7 @@ async def share_in_other_channels(context: CallbackContext):
             try:
                 async with _post_locks[live_key]:
                     caption = f"{await translate_message(lang.lang_key, current_caption, lang.lang_key_deepl, lang_username=lang.username)}"
-                    logging.info(f"caption::::::::::: {caption}")
+                    logging.debug(f"caption::::::::::: {caption}")
                     caption_text = f"{caption}{DIVIDER}{lang.footer}"
                     # Media captions are limited to 1024 characters. Rather than
                     # post a fragmented translation, leave this language out and
@@ -263,7 +263,7 @@ async def share_in_other_channels(context: CallbackContext):
                         files[0].caption = caption_text
 
                     reply_id = await query_replies3(posts[0].post_id, lang.lang_key)
-                    logging.info(f"------------------------------------------- reply_id: {reply_id}")
+                    logging.debug(f"------------------------------------------- reply_id: {reply_id}")
 
                     msgs = await context.bot.send_media_group(
                         chat_id=lang.channel_id,
@@ -271,7 +271,7 @@ async def share_in_other_channels(context: CallbackContext):
                         reply_to_message_id=reply_id
                     )
 
-                    logging.info(msgs)
+                    logging.debug(msgs)
 
                     for index, msg in enumerate(msgs):
                         await insert_single3(msg.id, reply_id, msg, msg.media_group_id, lang_key=lang.lang_key,
@@ -289,7 +289,7 @@ async def share_in_other_channels(context: CallbackContext):
     finally:
         original_caption = _live_captions.pop(live_key, original_caption)
 
-    logging.info("----- done -----")
+    logging.debug("----- done -----")
 
     try:
         await tweet_files(file_ids, context.bot,
@@ -331,7 +331,7 @@ async def _apply_channel_edit(context: CallbackContext):
     live_key = edited.media_group_id if edited.media_group_id is not None else edited.id
     if original_caption is not None and live_key in _live_captions:
         _live_captions[live_key] = original_caption
-        logging.info(f"Post {live_key} is still being distributed; queued caption update for remaining languages")
+        logging.debug(f"Post {live_key} is still being distributed; queued caption update for remaining languages")
 
     # Determine the new file from the edited post
     if len(edited.photo) > 0:
@@ -393,7 +393,7 @@ async def _apply_channel_edit(context: CallbackContext):
                 original_caption is None or GERMAN.breaking not in original_caption
             ):
                 try:
-                    logging.info(f"- edit file -------------------------------------------------- {input_media}")
+                    logging.debug(f"- edit file -------------------------------------------------- {input_media}")
                     msg = await context.bot.edit_message_media(
                         input_media,
                         chat_id=lang.channel_id,
@@ -447,7 +447,7 @@ async def handle_url(update: Update, context: CallbackContext):
     else:
         return
 
-    logging.info(entities)
+    logging.debug(entities)
 
     # TODO: maybe also remove the url/textlink from the initial message?
 
@@ -464,7 +464,7 @@ async def handle_url(update: Update, context: CallbackContext):
     )
 
     for entity, content in entities.items():
-        logging.info(entity)
+        logging.debug(entity)
         text += f"\n\n· "
         if entity.type == "text_link":
             text += f"<a href='{entity.url}'>{content}</a>"
@@ -472,5 +472,5 @@ async def handle_url(update: Update, context: CallbackContext):
             text += content
 
     text += f"\n{GERMAN.footer}"
-    logging.info(text)
+    logging.debug(text)
     await send_text_parts(context.bot, CHANNEL_SOURCE, split_html(text, MessageLimit.MAX_TEXT_LENGTH))

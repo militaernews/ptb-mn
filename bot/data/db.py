@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from settings.config import DATABASE_URL_NN, DATABASE_URL
 
 class DBPool:
     _pool: Optional[Pool] = None
+    _lock: Optional[asyncio.Lock] = None
 
     @classmethod
     def is_test(cls) -> bool:
@@ -27,7 +29,17 @@ class DBPool:
         if cls.is_test():
             return None
         if cls._pool is None:
-            cls._pool = await create_pool(DATABASE_URL)
+            if cls._lock is None:
+                cls._lock = asyncio.Lock()
+            async with cls._lock:
+                if cls._pool is None:
+                    cls._pool = await create_pool(
+                        DATABASE_URL,
+                        min_size=2,
+                        max_size=5,
+                        max_inactive_connection_lifetime=300,
+                        server_settings={"application_name": "ptb-mn"},
+                    )
         return cls._pool
 
     @classmethod
@@ -57,14 +69,14 @@ def db(func: Callable[..., Awaitable]):
 @db
 async def get_mg(meg_id: str, conn: Connection = None):
     res = await conn.fetchrow("select * from posts p where p.media_group_id=$1 and p.lang='de'", meg_id)
-    logging.info(f">>> get_mg: {res}")
+    logging.debug(f">>> get_mg: {res}")
     return res
 
 
 @db
 async def query_files(meg_id: str, conn: Connection) -> List[Post]:
     rows = await conn.fetch("select * from posts p where p.media_group_id=$1 and p.lang='de'", meg_id)
-    logging.info(f">>> query_files: {rows}")
+    logging.debug(f">>> query_files: {rows}")
     return [Post(**row) for row in rows]
 
 
@@ -77,7 +89,7 @@ async def query_replies(msg_id: int, lang_key: str, conn: Connection) -> Optiona
         "select p.msg_id from posts p where p.lang=$1 and p.post_id = "
         "(select pp.post_id from posts pp where pp.msg_id=$2 and pp.lang='de')",
         lang_key, msg_id)
-    logging.info(f">>> query_replies: {res}")
+    logging.debug(f">>> query_replies: {res}")
     return res[0] if res is not None else None
 
 
@@ -86,7 +98,7 @@ async def query_replies2(post_id: int, lang_key: str, conn: Connection = None):
     res = await conn.fetchrow("select p.reply_id from posts p where p.post_id=$1 and p.lang=$2",
                               post_id, lang_key)
 
-    logging.info(f">>> query_replies2: {res}")
+    logging.debug(f">>> query_replies2: {res}")
     return res
 
 
@@ -98,7 +110,7 @@ async def get_post_id(msg: Message, conn: Connection = None):
     res = await conn.fetchrow("select p.post_id from posts p where p.msg_id=$1 and p.lang='de'",
                               msg.reply_to_message.id)
 
-    logging.info(f">>> get_post_id: {res}")
+    logging.debug(f">>> get_post_id: {res}")
     return res[0] if res is not None else res
 
 
@@ -114,7 +126,7 @@ async def query_replies3(post_id: int, lang_key: str, conn: Connection = None):
     res = await conn.fetchrow("select p.reply_id from posts p where p.post_id=$1 and p.lang=$2",
                               post_id, lang_key)
 
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
     return res[0] if res is not None else res
 
 
@@ -127,7 +139,7 @@ async def query_replies4(msg: Message, lang_key: str, conn: Connection = None):
         "select p.msg_id from posts p where p.lang=$1 and p.post_id = (select pp.post_id from posts pp where pp.msg_id = $2 and pp.lang='de')",
         lang_key, msg.reply_to_message.id)
 
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
     return res[0] if res is not None else res
 
 
@@ -136,7 +148,7 @@ async def get_msg_id(msg_id: int, lang_key: str, conn: Connection = None):
     res = await conn.fetchrow(
         "select p.msg_id from posts p where p.lang=$1 and p.post_id = (select pp.post_id from posts pp where pp.msg_id = $2 and pp.lang='de')",
         lang_key, msg_id)
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
     return res[0] if res is not None else res
 
 
@@ -168,7 +180,7 @@ async def get_media_group_msg_ids(media_group_id: str, lang_key: str, conn: Conn
         "(select pp.post_id from posts pp where pp.media_group_id=$2 and pp.lang='de') "
         "order by p.msg_id",
         lang_key, media_group_id)
-    logging.info(f">>> get_media_group_msg_ids: {rows}")
+    logging.debug(f">>> get_media_group_msg_ids: {rows}")
     return [row[0] for row in rows]
 
 
@@ -176,7 +188,7 @@ async def get_media_group_msg_ids(media_group_id: str, lang_key: str, conn: Conn
 async def get_file_id(msg_id: int, conn: Connection = None):
     res = await conn.fetchrow("select p.file_id from posts p where p.msg_id=$1", msg_id)
 
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> {res}")
     return res[0] if res is not None else res
 
 
@@ -277,7 +289,7 @@ async def insert_single(msg_id: int, meg_id: str = None, reply_id: int = None, f
         "insert into posts(post_id, msg_id, media_group_id, reply_id, file_type, file_id,lang,text,spoiler) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning post_id",
         post_id, msg_id, meg_id, reply_id, file_type, file_id, lang_key, text, spoiler)
 
-    logging.info(f">> Result: post_id = {res}", )
+    logging.debug(f">> Result: post_id = {res}", )
     return res
 
 
@@ -285,21 +297,21 @@ async def insert_single(msg_id: int, meg_id: str = None, reply_id: int = None, f
 async def insert_promo(user_id: int, lang: str, promo_id: int, conn: Connection):
     res = await conn.fetchrow("select * from promos p where p.user_id=$1;", user_id)
 
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> insert_promo: {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> insert_promo: {res}")
     if res is not None:
         return None
 
     res = await conn.fetchrow("insert into promos(user_id, lang, promo_id) values ($1,$2,$3) returning user_id;",
                               user_id, lang, promo_id)
 
-    logging.info(f">> Result: user_id = {res}")
+    logging.debug(f">> Result: user_id = {res}")
     return res["user_id"]
 
 
 @db
 async def truncate_promo(conn: Connection):
     res = await conn.execute("truncate promos")
-    logging.info(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> truncate_promo: {res}")
+    logging.debug(f">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> truncate_promo: {res}")
 
 
 @db

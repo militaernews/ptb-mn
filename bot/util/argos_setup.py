@@ -13,20 +13,46 @@ own settings/config are relevant).
 """
 
 import logging
-
-import argostranslate.package
+import os
+import re
+from pathlib import Path
 
 ARGOS_TARGET_LANGUAGES = ("en", "tr", "fa", "ru", "pt", "es", "fr", "it", "ar", "id")
 ARGOS_PACKAGES = [("de", "en")] + [("en", target) for target in ARGOS_TARGET_LANGUAGES if target != "en"]
 
 
+def packages_dir() -> Path:
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / "argos-translate" / "packages"
+
+
+def installed_pairs(directory: Path) -> set:
+    pairs = set()
+    if not directory.is_dir():
+        return pairs
+    for entry in directory.iterdir():
+        if not entry.is_dir():
+            continue
+        match = re.match(r"^(?:translate-)?([a-z]{2})_([a-z]{2})(?:-|$)", entry.name)
+        if match:
+            pairs.add(match.groups())
+    return pairs
+
+
 def install_argos_models() -> None:
-    installed = {(p.from_code, p.to_code) for p in argostranslate.package.get_installed_packages()}
+    # Check the package directory first: importing argostranslate loads
+    # torch/stanza (about 200 MB RSS), which the bot should only pay when the
+    # offline fallback is actually needed or models are missing.
+    directory = packages_dir()
+    installed = installed_pairs(directory)
     missing = [pair for pair in ARGOS_PACKAGES if pair not in installed]
 
     if not missing:
         logging.info("Argos Translate: all required language packages already installed")
         return
+
+    import argostranslate.package
 
     argostranslate.package.update_package_index()
 

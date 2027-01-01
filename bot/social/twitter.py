@@ -60,7 +60,7 @@ def supply_twitter_instance(lang_key: str) -> Optional[Tuple[Api, TelegramTwitte
 
 def create_tweet(text: str, api: Api, media_ids=None, ):
     text = fromstring(text).text_content().strip()
-    logging.info(f" Creating tweet with text: {text} ::: media_ids: {media_ids}")
+    logging.debug(f" Creating tweet with text: {text} ::: media_ids: {media_ids}")
     try:
         api.create_tweet(text=text.replace("\n", " ").replace("  ", " ")[:TWEET_LENGTH], media_media_ids=media_ids)
     except Exception as e:

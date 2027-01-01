@@ -35,9 +35,7 @@ from html.parser import HTMLParser
 from json import loads, load
 from typing import Callable, Final, List, Optional, Tuple
 
-import argostranslate.translate
 import httpx
-import torch
 from data.lang import GERMAN, LANGUAGES
 from deepl import Translator
 from pysbd import Segmenter
@@ -46,20 +44,36 @@ from social.twitter import TWEET_LENGTH
 from util.helper import sanitize_text
 from util.patterns import HASHTAG, AMP_PATTERN, QUOT_PATTERN
 
-# stanza (used by Argos for sentence splitting) loads its checkpoints with
-# weights_only=True, which PyTorch >= 2.6 rejects for the legacy non-zipfile
-# checkpoints shipped inside the Argos packages - so the offline fallback could
-# never load its models. They are local, trusted files, so restore the old
-# default for this process.
-_torch_load = torch.load
+# Argos Translate pulls in torch, stanza and spaCy - roughly 200 MB of
+# shared libraries that are only needed when Google Translate, the local
+# Ollama model and OpenRouter have all failed. Import it lazily on the first
+# fallback so the common path does not keep that in memory.
+_argos_translate_module = None
 
 
-def _torch_load_weights_unrestricted(*args, **kwargs):
-    kwargs["weights_only"] = False
-    return _torch_load(*args, **kwargs)
+def _get_argos_translate():
+    global _argos_translate_module
+    if _argos_translate_module is None:
+        import torch
 
+        if getattr(torch.load, "_ptb_weights_only_patched", False) is False:
+            # stanza (used by Argos for sentence splitting) loads its checkpoints with
+            # weights_only=True, which PyTorch >= 2.6 rejects for the legacy non-zipfile
+            # checkpoints shipped inside the Argos packages. They are local, trusted
+            # files, so restore the old default for this process.
+            original_load = torch.load
 
-torch.load = _torch_load_weights_unrestricted
+            def _torch_load_weights_unrestricted(*args, **kwargs):
+                kwargs["weights_only"] = False
+                return original_load(*args, **kwargs)
+
+            _torch_load_weights_unrestricted._ptb_weights_only_patched = True
+            torch.load = _torch_load_weights_unrestricted
+
+        import argostranslate.translate as argos_translate
+
+        _argos_translate_module = argos_translate
+    return _argos_translate_module
 
 deepl_translator = Translator(os.environ['DEEPL'])
 
@@ -198,12 +212,12 @@ def flag_to_hashtag(text: str, lang_key: str = GERMAN.lang_key):
             for flag in flags_in_caption
             if flag in flags_data[lang_key]
         })
-        logging.info(f"flag:::::::::::::: {flags_in_caption} - {flag_names}")
+        logging.debug(f"flag:::::::::::::: {flags_in_caption} - {flag_names}")
         hashtags = f"\n#{' #'.join(flag_names)}" if flag_names else ""
         text = f"{text}\n{hashtags}"
 
-    logging.info("--- Translated Text ---")
-    logging.info(text)
+    logging.debug("--- Translated Text ---")
+    logging.debug(text)
 
     return text
 
@@ -234,11 +248,11 @@ async def translate_message(
 
 # could be replaced by using multiple txt-files for the different languages
 def get_hashtag(country_key: str, lang_key: str = GERMAN.lang_key) -> str:
-    logging.info("--- hashtag ---")
+    logging.debug("--- hashtag ---")
 
     try:
         filename = f"{RES_PATH}/{lang_key}/flags.json"
-        logging.info(filename)
+        logging.debug(filename)
 
         with open(filename, 'rb', ) as f:
             # todo: find a way to open this file up just once when iterating through langs
@@ -311,7 +325,7 @@ def translate_argos(text: str, target_lang: str) -> str:
     Argos pivoting through English automatically, as long as both the de->en
     and en->target packages are installed (see util/argos_setup.py).
     """
-    return argostranslate.translate.translate(text, "de", target_lang)
+    return _get_argos_translate().translate(text, "de", target_lang)
 
 
 _LLM_PLACEHOLDER_RE = re.compile(r'\[\[(\d+)\]\]')
@@ -702,14 +716,14 @@ def _cache_store(key: Tuple[str, str], value: str) -> None:
 
 
 async def translate(target_lang: str, text: str, target_lang_deepl: str = None) -> str:
-    logging.info("---------------------------- text ----------------------------")
-    logging.info(text)
+    logging.debug("---------------------------- text ----------------------------")
+    logging.debug(text)
 
     sub_text = sanitize_text(text)
     cache_key = (target_lang, sub_text)
     cached = _cache_lookup(cache_key)
     if cached is not None:
-        logging.info(f"translation cache hit for {target_lang}")
+        logging.debug(f"translation cache hit for {target_lang}")
         return cached
     translated_text = None
 
@@ -762,7 +776,7 @@ async def translate(target_lang: str, text: str, target_lang_deepl: str = None) 
         logging.warning(f"Translation for {target_lang} is not valid Telegram HTML - sending plain text")
         translated_text = _strip_formatting(_PLACEHOLDER_DEBRIS_RE.sub("", translated_text))
 
-    logging.info(f"translated text ----------------- {text, tokens, sub_text, translated_text}")
+    logging.debug(f"translated text ----------------- {text, tokens, sub_text, translated_text}")
     _cache_store(cache_key, translated_text)
     return translated_text
 
@@ -817,6 +831,6 @@ def segment_text(text: str) -> str:
         if len(f"{tx} {s}") < TWEET_LENGTH - 20:
             tx += f" {s.lstrip()}"
 
-    logging.info(f"----- tx {tx} -----")
+    logging.debug(f"----- tx {tx} -----")
 
     return tx

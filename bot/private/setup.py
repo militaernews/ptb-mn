@@ -29,7 +29,7 @@ async def repair_saved_post(update: Update, context: CallbackContext):
 
     with open(filename, 'rb') as f:
         content: Dict[str, int] = loads(f.read())
-        logging.info(content)
+        logging.debug(content)
 
         for key, value in content.items():
             if type(key) is not str or type(value) is not int:

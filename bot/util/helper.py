@@ -204,7 +204,7 @@ async def reply_photo(update: Update, context: CallbackContext, file_name: str):
 
 
 def export_svg(svg: str, filename: str):
-    logging.info(svg)
+    logging.debug(svg)
 
     input_filename = filename.replace(".png", ".svg")
 
@@ -214,7 +214,7 @@ def export_svg(svg: str, filename: str):
     command = fr'./tools/resvg "{input_filename}" "{filename}" --skip-system-fonts --background "#000000" --dpi 300 --font-family "Arial" --use-fonts-dir "./res/fonts"'
     result = subprocess.run(command, stdout=subprocess.PIPE)
 
-    logging.info(f"RESVG: {result.returncode} - result: {result}")
+    logging.debug(f"RESVG: {result.returncode} - result: {result}")
 
 
 def mention(update: Update) -> str:

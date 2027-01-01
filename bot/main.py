@@ -1,4 +1,5 @@
 import logging
+import asyncio
 import re
 from datetime import datetime
 
@@ -38,6 +39,15 @@ def add_logging():
     # Outside containers the log also goes to a file per run
     log_file = None if CONTAINER else f"../logs/{datetime.now().strftime('%Y-%m-%d/%H-%M-%S')}.log"
     setup_logging(file=log_file)
+
+
+HANDLED_UPDATE_TYPES = [
+    "message",
+    "channel_post",
+    "edited_channel_post",
+    "callback_query",
+    "my_chat_member",
+]
 
 
 def register_news(application: Application):
@@ -156,7 +166,8 @@ def main():
 
     logging.info("### PTB-MN (Posting Pipeline) RUNNING ###")
 
-    application.run_polling(poll_interval=1, drop_pending_updates=False)
+    application.run_polling(poll_interval=1, drop_pending_updates=False,
+                            allowed_updates=HANDLED_UPDATE_TYPES)
 
 
 if __name__ == "__main__":

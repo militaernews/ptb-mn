@@ -39,7 +39,7 @@ async def post_channel_text(update: Update, context: CallbackContext):
     # on that to find them again when the post is edited later.
     de_post_id = await insert_single2(update.channel_post)
 
-    logging.info(f"original caption::: {text}", )
+    logging.debug(f"original caption::: {text}", )
 
     try:
         text_ger = flag_to_hashtag(replace_name(text))
@@ -158,14 +158,14 @@ async def _apply_channel_edit_text(context: CallbackContext):
 
     if update.edited_channel_post.id in _live_texts:
         _live_texts[update.edited_channel_post.id] = text
-        logging.info(
+        logging.debug(
             f"Post {update.edited_channel_post.id} is still being distributed; "
             "queued text update for remaining languages"
         )
 
     await update_text(update.edited_channel_post.id, text_ger)
 
-    logging.info(f"original caption::: {text}", )
+    logging.debug(f"original caption::: {text}", )
 
     try:
         # Put the footer back on the German post - the editors remove it before

@@ -54,7 +54,7 @@ async def is_member(context: CallbackContext, user_id: int, lang: str):
     await context.bot.send_chat_action(chat_id=user_id, action=telegram.constants.ChatAction.TYPING)
     check = await context.bot.getChatMember(LANG_DICT[lang].channel_id, user_id)
 
-    logging.info(f"check: {check} -- id {LANG_DICT[lang].channel_id}")
+    logging.debug(f"check: {check} -- id {LANG_DICT[lang].channel_id}")
 
     return type(check) in (ChatMemberMember, ChatMemberOwner, ChatMemberAdministrator)
 
@@ -114,10 +114,10 @@ async def start_promo(update: Update, context: CallbackContext):
 
 async def verify_promo(update: Update, context: CallbackContext):
     data = update.callback_query.data.split("_")[1:]
-    logging.info(f"{update}----{data}")
+    logging.debug(f"{update}----{data}")
 
     if await is_member(context, update.callback_query.from_user.id, data[0]):
-        logging.info("is member")
+        logging.debug("is member")
 
         text = get_text(update, "done")
         if len(data) == 2:
@@ -162,7 +162,7 @@ async def verify_promo(update: Update, context: CallbackContext):
         await update.callback_query.answer()
 
     else:
-        logging.info("not member")
+        logging.debug("not member")
         await update.callback_query.answer(get_text(update, "require"))
 
 

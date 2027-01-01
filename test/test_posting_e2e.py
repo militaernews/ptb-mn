@@ -263,7 +263,7 @@ async def test_text_post_too_long_for_a_language_is_skipped_and_reported(applica
         patch.object(text_channel, "query_replies", AsyncMock(return_value=None)),
         patch.object(text_channel, "tweet_text", AsyncMock()) as tweet,
         patch.object(text_channel, "translate_message",
-                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text} " + "X" * 150)),
+                     AsyncMock(side_effect=lambda lang, text, *a, **k: f"[{lang}] {text} " + "X" * 220)),
         patch("channel.recording.record_main_post", AsyncMock()),
     ):
         await dispatch(app, text_post(german_text))
