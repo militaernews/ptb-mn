@@ -57,9 +57,11 @@ class DBPool:
 def db(func: Callable[..., Awaitable]):
     @wraps(func)
     async def wrapper(*args, **kwargs):
+        if DBPool.is_test():
+            return await func(*args, **kwargs)
+        if kwargs.get("conn") is not None:
+            return await func(*args, **kwargs)
         async with DBPool.connection() as conn:
-            if DBPool.is_test():
-                return await func(*args, **kwargs)
             kwargs["conn"] = conn
             return await func(*args, **kwargs)
 

@@ -33,3 +33,25 @@ async def test_db_pool_is_bounded_and_identified(monkeypatch):
     assert kwargs["min_size"] == 2
     assert kwargs["max_size"] == 5
     assert kwargs["server_settings"] == {"application_name": "ptb-mn"}
+
+
+async def test_db_decorator_reuses_an_existing_connection(monkeypatch):
+    acquired = []
+
+    class FakeConnection:
+        async def __aenter__(self):
+            acquired.append(1)
+            return "conn"
+
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(db.DBPool, "is_test", classmethod(lambda cls: False))
+    monkeypatch.setattr(db.DBPool, "connection", classmethod(lambda cls: FakeConnection()))
+
+    async def inner(conn=None):
+        return conn
+
+    outer = db.db(lambda conn=None: inner(conn=conn))
+    assert await db.db(outer)() == "conn"
+    assert acquired == [1]
