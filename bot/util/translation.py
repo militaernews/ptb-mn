@@ -37,7 +37,6 @@ from typing import Callable, Final, List, Optional, Tuple
 
 import httpx
 from data.lang import GERMAN, LANGUAGES
-from deepl import Translator
 from pysbd import Segmenter
 from settings.config import OLLAMA_HOST, OLLAMA_MODEL, OPENROUTER_API_KEY, RES_PATH
 from social.twitter import TWEET_LENGTH
@@ -74,8 +73,6 @@ def _get_argos_translate():
 
         _argos_translate_module = argos_translate
     return _argos_translate_module
-
-deepl_translator = Translator(os.environ['DEEPL'])
 
 # Display names used in the Ollama translation prompt (last-resort fallback)
 OLLAMA_LANG_NAMES = {

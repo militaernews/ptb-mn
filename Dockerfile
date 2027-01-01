@@ -1,17 +1,24 @@
+FROM node:22-bookworm-slim AS bgutil
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && git clone --single-branch --branch 2.0.2 \
+       https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
+    && cd /opt/bgutil/server && npm ci --no-audit --no-fund && npx tsc
+
 FROM python:3.13-slim
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
-    nodejs \
-    npm \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --single-branch --branch 1.3.1 \
-    https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
-    && cd /opt/bgutil/server && npm ci && npx tsc
+# Node 22 for the bgutil POT server (version 2.x requires Node >= 22).
+COPY --from=bgutil /usr/local/bin/node /usr/local/bin/node
+COPY --from=bgutil /opt/bgutil /opt/bgutil
+RUN node --version
 
 # CPU-only PyTorch first: argostranslate pulls in torch, and the default PyPI
 # wheel drags along ~4 GB of CUDA libraries this GPU-less host can never use.
