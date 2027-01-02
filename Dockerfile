@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS bgutil
+FROM node:26-bookworm-slim AS bgutil
 
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
        https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
     && cd /opt/bgutil/server && npm ci --no-audit --no-fund && npx tsc
 
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# Node 22 for the bgutil POT server (version 2.x requires Node >= 22).
+# Node 26 for the bgutil POT server (version 2.x requires Node >= 22).
 COPY --from=bgutil /usr/local/bin/node /usr/local/bin/node
 COPY --from=bgutil /opt/bgutil /opt/bgutil
 RUN node --version
