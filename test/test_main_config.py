@@ -1,9 +1,24 @@
 """Runtime config and DB pool tests for ptb-mn."""
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import main
 from data import db
 from main import HANDLED_UPDATE_TYPES
+
+
+def test_run_init_db_creates_a_loop_when_none_exists(monkeypatch):
+    loop = MagicMock()
+    loop.is_running.return_value = False
+    monkeypatch.setattr(main.asyncio, "get_event_loop", MagicMock(side_effect=RuntimeError("no loop")))
+    monkeypatch.setattr(main.asyncio, "new_event_loop", MagicMock(return_value=loop))
+    monkeypatch.setattr(main.asyncio, "set_event_loop", MagicMock())
+    monkeypatch.setattr(main, "init_db", AsyncMock())
+
+    main.run_init_db()
+
+    main.asyncio.set_event_loop.assert_called_once_with(loop)
+    loop.run_until_complete.assert_called_once()
 
 
 def test_handled_update_types_match_registered_handlers():

@@ -95,6 +95,20 @@ def register_news(application: Application):
     )
 
 
+def run_init_db():
+    # Python 3.14 no longer creates a current event loop on demand, so do it
+    # explicitly when there is none; run_polling then reuses that same loop.
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    if loop.is_running():
+        loop.create_task(init_db())
+    else:
+        loop.run_until_complete(init_db())
+
+
 def main():
     # A custom bot: FloodSafeBot waits out Telegram flood limits on every API
     # call. The request settings the builder used to take have to move here.
@@ -154,13 +168,8 @@ def main():
         logging.error(f"Could not ensure Argos Translate language packages are installed: {e}")
 
     # Initialize database schema
-    import asyncio
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(init_db())
-        else:
-            loop.run_until_complete(init_db())
+        run_init_db()
     except Exception as e:
         logging.error(f"Could not initialize database: {e}")
 
