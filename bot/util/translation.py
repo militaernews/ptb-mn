@@ -38,7 +38,7 @@ from typing import Callable, Final, List, Optional, Tuple
 import httpx
 from data.lang import GERMAN, LANGUAGES
 from pysbd import Segmenter
-from settings.config import OLLAMA_HOST, OLLAMA_MODEL, OPENROUTER_API_KEY, RES_PATH
+from settings.config import OLLAMA_HOST, OLLAMA_MIN_FREE_MB, OLLAMA_MODEL, OPENROUTER_API_KEY, RES_PATH
 from social.twitter import TWEET_LENGTH
 from util.helper import sanitize_text
 from util.patterns import HASHTAG, AMP_PATTERN, QUOT_PATTERN
@@ -402,8 +402,28 @@ def _translation_prompt(text: str, language_name: str) -> str:
     )
 
 
+def _available_memory_mb() -> Optional[int]:
+    """Available host memory in MB (Linux `MemAvailable`), or None if unknown."""
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as meminfo:
+            for line in meminfo:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
 async def translate_ollama(text: str, target_lang: str) -> str:
     """Fallback translation via a local Ollama model."""
+    available_mb = _available_memory_mb()
+    if available_mb is not None and available_mb < OLLAMA_MIN_FREE_MB:
+        # A cold load of the model needs ~2 GB. On a memory-tight host the kernel
+        # would OOM-kill this bot instead of the model server, so skip the tier.
+        raise RuntimeError(
+            f"not enough free memory ({available_mb} MB available, {OLLAMA_MIN_FREE_MB} MB required)"
+        )
+
     language_name = OLLAMA_LANG_NAMES.get(target_lang, target_lang)
 
     # Short timeout on purpose: on a memory-tight host a cold model load can take
@@ -426,11 +446,11 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # harmless, a stale model just fails fast and the loop moves to the next one.
 OPENROUTER_TRANSLATE_MODELS = [
     "google/gemma-4-31b-it:free",
-    "nvidia/nemotron-3-super-120b-a12b:free",
+    "z-ai/glm-5.3:free",
     "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-lightning:free",
     "google/gemma-4-26b-a4b-it:free",
-    "liquid/lfm-2.5-2.6b:free",
+    "liquid/lfm-3-1.7b:free",
 ]
 
 
@@ -562,15 +582,15 @@ def _placeholders_kept(candidate: str, source: str) -> bool:
 
 
 async def _translate_first_acceptable(text: str, target_lang: str, accept: Callable[[str], bool]) -> Optional[str]:
-    """Try the providers in order (Google, then the offline Argos, the local
-    Ollama model and free OpenRouter models as fallbacks) and return the first
-    translation `accept` approves of, or None.
+    """Try the providers in order (Google, then the offline Argos, free
+    OpenRouter models and the local Ollama model as fallbacks) and return the
+    first translation `accept` approves of, or None.
     """
     providers = (
         ("Google Translate", lambda: translate_google(text, target_lang)),
         ("Argos Translate", lambda: translate_argos_async(text, target_lang)),
-        ("Ollama translation", lambda: translate_ollama(text, target_lang)),
         ("OpenRouter translation", lambda: translate_openrouter(text, target_lang)),
+        ("Ollama translation", lambda: translate_ollama(text, target_lang)),
     )
     for name, run in providers:
         try:

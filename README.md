@@ -13,7 +13,7 @@
 The bot covers the core posting pipeline:
 
 * **Automatic posting:** processes news posts and media and publishes them to the main channels.
-* **Multi-language sync:** translates every post into 10+ languages and sends it to the matching channel (DeepL, with Google Translate, the offline Argos Translate and a local Ollama model as fallbacks).
+* **Multi-language sync:** translates every post into 10+ languages and sends it to the matching channel (Google Translate, with the offline Argos Translate, free OpenRouter models and a local Ollama model as fallbacks).
 * **Edit sync:** edits to a source post are applied to every published copy.
 * **Breaking news & announcements:** special formatting for breaking news and announcements.
 * **Media handling:** downloads images and videos from social networks (Twitter/X, Instagram, YouTube).
@@ -58,6 +58,7 @@ Environment variables (`.env`):
 | `LOG_GROUP_ID`, `THREAD_ID` | Group and topic for error reports (ptb-kit `ErrorReporter`); the `-100` prefix may be omitted |
 | `OPENROUTER_API_KEY` | OpenRouter key for the AI assistant |
 | `OLLAMA_HOST`, `OLLAMA_MODEL` | Local Ollama server, last-resort translation fallback |
+| `OLLAMA_MIN_FREE_MB` | Available host memory below which the Ollama fallback is skipped (default `3000`) |
 | `CONTAINER` | `true` when running in the container |
 
 ## Structure

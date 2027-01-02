@@ -39,4 +39,7 @@ OPENROUTER_API_KEY: Final[str] = getenv('OPENROUTER_API_KEY')
 # Local LLM used as a last-resort translation fallback (see util/translation.py)
 OLLAMA_HOST: Final[str] = getenv('OLLAMA_HOST', 'http://ollama:11434')
 OLLAMA_MODEL: Final[str] = getenv('OLLAMA_MODEL', 'qwen2.5:3b')
+# Loading the model needs roughly 2 GB of RAM; below this much available host
+# memory the fallback is skipped instead of triggering the kernel OOM killer.
+OLLAMA_MIN_FREE_MB: Final[int] = int(getenv('OLLAMA_MIN_FREE_MB', '3000'))
 

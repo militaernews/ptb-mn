@@ -1,7 +1,7 @@
 import pytest
 import os
 import re
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from bot.util.translation import (
     _extract_tokens,
@@ -86,6 +86,52 @@ async def test_rewrite_internal_links(
         result = await rewrite_internal_links(original_text, lang_key, lang_username)
         assert result == f"Check this out: {expected_output}"
         mock_get_lang_msg_id.assert_called_once_with(de_msg_id, lang_key)
+
+
+@pytest.mark.asyncio
+async def test_translate_ollama_is_skipped_when_host_memory_is_low():
+    import bot.util.translation as translation
+
+    with patch.object(translation, "_available_memory_mb", return_value=1000), \
+            patch.object(translation.httpx, "AsyncClient") as mock_client:
+        with pytest.raises(RuntimeError, match="not enough free memory"):
+            await translation.translate_ollama("Hallo", "en")
+
+    mock_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_translate_ollama_posts_when_host_memory_is_sufficient():
+    import bot.util.translation as translation
+
+    response = MagicMock()
+    response.json.return_value = {"response": "[[0]]Hello"}
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    client_context = MagicMock()
+    client_context.__aenter__ = AsyncMock(return_value=client)
+    client_context.__aexit__ = AsyncMock(return_value=False)
+
+    with patch.object(translation, "_available_memory_mb", return_value=4096), \
+            patch.object(translation.httpx, "AsyncClient", return_value=client_context):
+        assert await translation.translate_ollama("║0║Hallo", "en") == "║0║Hello"
+
+    client.post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_translate_prefers_openrouter_over_ollama():
+    with patch("bot.util.translation.translate_google", new_callable=AsyncMock, side_effect=Exception("google down")):
+        with patch("bot.util.translation.translate_argos", side_effect=Exception("argos down")):
+            with patch(
+                "bot.util.translation.translate_openrouter",
+                new_callable=AsyncMock,
+                return_value="Bonjour",
+            ) as mock_openrouter:
+                with patch("bot.util.translation.translate_ollama", new_callable=AsyncMock) as mock_ollama:
+                    assert await translate("fr", "Hallo") == "Bonjour"
+                    mock_openrouter.assert_called_once()
+                    mock_ollama.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -199,27 +245,25 @@ async def test_translate_rejects_result_contaminated_with_cjk_characters():
     # Seen in production: qwen2.5:3b occasionally mixes Chinese characters into an
     # otherwise-plausible Indonesian translation instead of staying in Latin script.
     contaminated_ollama_result = "Ini 是 sebuah tes."
-    good_openrouter_result = "Ini adalah tes yang bagus."
 
     with patch("bot.util.translation.translate_google", new_callable=AsyncMock, side_effect=Exception("google down")):
         with patch(
             "bot.util.translation.translate_argos", side_effect=Exception("argos down")
         ):
             with patch(
-                "bot.util.translation.translate_ollama",
+                "bot.util.translation.translate_openrouter",
                 new_callable=AsyncMock,
-                return_value=contaminated_ollama_result,
-            ) as mock_ollama:
+                side_effect=Exception("openrouter down"),
+            ):
                 with patch(
-                    "bot.util.translation.translate_openrouter",
+                    "bot.util.translation.translate_ollama",
                     new_callable=AsyncMock,
-                    return_value=good_openrouter_result,
-                ) as mock_openrouter:
-                    translated_text = await translate("id", original_text)
-                    # The CJK-contaminated Ollama result must be discarded, not published
-                    assert translated_text == good_openrouter_result
-                    mock_ollama.assert_called_once()
-                    mock_openrouter.assert_called_once()
+                    return_value=contaminated_ollama_result,
+                ) as mock_ollama:
+                    # The CJK-contaminated result must be discarded, not published
+                    with pytest.raises(RuntimeError, match="All translation providers failed"):
+                        await translate("id", original_text)
+                    mock_ollama.assert_called()
 
 
 POST_DE = (
